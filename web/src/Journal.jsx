@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, CalendarDays, Camera, ChevronRight, CircleEllipsis, Coffee, Droplet, PencilLine, Plus, Utensils } from 'lucide-react';
+import { CalendarDays, Camera, ChevronRight, Coffee, Droplet, LogOut, ScanLine, Sparkles, Utensils } from 'lucide-react';
 import { api, notificationSubscription } from './api.js';
-import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
+import { localizeSkill, nutrientUnit, useI18n } from './i18n.js';
 import { deleteRecord, getLocal, localDay, recordsFor, saveRecord, setLocal } from './local.js';
-import { amountUnit, intake, nutrients, recordItems, summarize } from '../shared/nutrition.js';
-import { dailyAdvice, references as graphScales } from '../shared/advice.js';
+import { amountUnit, intake, recordItems, summarize } from '../shared/nutrition.js';
+import { dailyAdvice } from '../shared/advice.js';
+import { DailyOverview, NutrientChart } from './DailyPlan.jsx';
+import { drinkPreset, revisedRecord, waterItem } from '../shared/journal-context.js';
 import { Conversation } from './Conversation.jsx';
 import { RecordEditor } from './RecordEditor.jsx';
-import { builtInSkills, DrinkTag, PendingDrink, Skills, Supplement, supplementNames, WaterLog, WhatIf } from './JournalTools.jsx';
-import { Amount, Meta, number, PortionRuler, time, Top, useCalibrated } from './ui.jsx';
+import { builtInSkills, Drinks, PendingDrink, Skills, Supplement, WaterLog } from './JournalTools.jsx';
+import { Amount, AskEntry, Disclosure, Meta, number, portionText, PortionRuler, Sources, SupplementAmounts, time, Top, useCalibrated } from './ui.jsx';
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
-const cardMetrics = ['protein', 'carbs', 'fat', 'sugar', 'fiber', 'sodium', 'caffeine'];
+const cardMetrics = ['protein', 'carbs', 'fat', 'fiber'];
 const dayLabel = (day, lang) => new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
   .format(new Date(day + 'T12:00:00'));
 
@@ -34,12 +36,12 @@ function Week({ day, entries, select }) {
   </div>;
 }
 
-function Daily({ rows, showAdvice, showCaffeine, openWater, goal, weight }) {
+function Daily({ day, rows, showAdvice, showNutrition, openWater, goal, weight }) {
   const { lang, tr } = useI18n();
   const summary = summarize(rows);
-  const hasPartial = cardMetrics.some(key => summary[key].known < summary[key].total);
-  const foodCount = rows.filter(record => ['food', 'both', 'supplement'].includes(record.kind)).length;
-  const drinkCount = rows.filter(record => record.kind === 'drink').length;
+  const hasPartial = cardMetrics.some(key => summary[key].known > 0 && summary[key].known < summary[key].total);
+  const foodCount = rows.filter(record => recordItems(record).some(item => ['food', 'supplement'].includes(item.kind))).length;
+  const drinkCount = rows.filter(record => recordItems(record).some(item => item.kind === 'drink')).length;
   const kcal = useCalibrated(summary.kcal.total ? summary.kcal.value : null);
   return <>
     <section className="energy">
@@ -53,18 +55,24 @@ function Daily({ rows, showAdvice, showCaffeine, openWater, goal, weight }) {
       </div>
     </section>
     <section className="nutrition-card">
-      <div className="row"><h3>{tr('Daily nutrition', '每日营养摄入')} {hasPartial && <small>{tr('· partial', '· 含未录项')}</small>}</h3>
-        <button className="text" onClick={showAdvice}>{tr('Details & tips', '详情与建议')} <ChevronRight size={15} /></button></div>
-      <div className="nutrient-bars">{cardMetrics.map(key => {
-        const metric = summary[key], unit = nutrientUnit(key, lang);
-        const value = metric.total ? metric.value : null;
-        const reference = key === 'protein' && weight > 0 ? Math.max(40, Math.round(weight / 5) * 5) : graphScales[key];
-        const body = <><strong>{number(value)}</strong><b className="track"><i style={{ height: `${Math.min(100, (value ?? 0) * 100 / reference)}%` }} /></b><span>{nutrientLabel(key, lang)}</span><small>{unit}</small></>;
-        return key === 'caffeine' ? <button key={key} className="bar" onClick={showCaffeine} aria-label={tr('View caffeine log', '查看咖啡因记录')}>{body}</button> :
-          <div key={key} className="bar">{body}</div>;
-      })}</div>
-      {summary.creatine.known > 0 && <div className="row creatine-row"><span>{nutrientLabel('creatine', lang)}</span><span>{number(summary.creatine.value)} g</span></div>}
-      <p className="daily-tip">{tr('Today', '今日建议')} · {dailyAdvice(summary, weight, goal, lang)[0]}</p>
+      <button className="row nutrition-title" onClick={showNutrition}>
+        <h3>{tr('Daily nutrition', '每日营养摄入')}</h3><span>{tr('All nutrients', '全部营养素')} <ChevronRight size={16} /></span>
+      </button>
+      <NutrientChart total={summary} metrics={cardMetrics} weight={weight} />
+      {hasPartial && <Meta>{tr('* Totals reflect known values only.', '* 仅合计已知数值。')}</Meta>}
+      <div className="daily-advice">
+        <div className="daily-advice-copy">
+          <strong>{day === localDay() ? tr('Today’s advice', '今日建议') : tr('Daily advice', '当日建议')}</strong>
+          <p>{dailyAdvice(summary, weight, goal, lang)[0]}</p>
+        </div>
+        <AskEntry compact onClick={showAdvice} capabilities={[
+          tr('Next meal', '下餐建议'),
+          tr('What-if', '假设推演'),
+          tr('Log by chat', '对话记餐'),
+        ]}>
+          {tr('Ask what to eat, plan training meals, or log by text.', '问下餐吃什么、练后怎么配，或直接说吃了什么。')}
+        </AskEntry>
+      </div>
     </section>
     <section className="water-card">
       <div className="row"><h3>{tr('Water', '饮水')}</h3><button className="text" onClick={openWater}>{tr('View log', '查看记录')} <ChevronRight size={15} /></button></div>
@@ -74,72 +82,55 @@ function Daily({ rows, showAdvice, showCaffeine, openWater, goal, weight }) {
   </>;
 }
 
-function Advice({ rows, close, caffeineOnly, settings, online }) {
-  const { lang, tr } = useI18n();
-  const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState('');
-  const [error, setError] = useState('');
+function Caffeine({ rows, close, ask }) {
+  const { tr } = useI18n();
   const total = summarize(rows);
   const byCaffeine = rows.flatMap(record => recordItems(record).map(item => ({ name: item.name, amount: intake(item).caffeine })))
     .filter(item => item.amount != null && item.amount > 0);
-  const advice = dailyAdvice(total, settings.weight, settings.waterGoal, lang);
-  const facts = nutrients.filter(([key]) => total[key].known).map(([key]) => ({
-    id: key,
-    text: tr(
-      `${nutrientLabel(key, 'en')}: ${number(total[key].value)} ${nutrientUnit(key, 'en')}, covering ${total[key].known}/${total[key].total} items`,
-      `${nutrientLabel(key, 'zh')}，已记录 ${number(total[key].value)} ${nutrientUnit(key, 'zh')}，覆盖 ${total[key].known}/${total[key].total} 项`,
-    ),
-  }));
-  async function ask() {
-    setBusy(true);
-    setError('');
-    try {
-      const result = await api('/ask', { method: 'POST', body: {
-        question: tr(
-          'Based on these recorded daily nutrient totals, give one practical suggestion for the next meal and note any missing items.',
-          '请按这些当日已记录的营养小计给出一条容易执行的下一餐饮食建议，并说明缺项。',
-        ),
-        facts,
-      } });
-      setAnswer(result.answer);
-    } catch (issue) { setError(issue.message); }
-    finally { setBusy(false); }
-  }
   return <section className="screen">
-    <Top title={caffeineOnly ? tr('Caffeine', '咖啡因') : tr('Daily nutrition & tips', '每日营养参考与建议')} back={close} backText={tr('Done', '完成')} />
-    {caffeineOnly ? <>
+    <Top title={tr('Caffeine', '咖啡因')} back={close} />
       <h3>{tr(`Recorded ${total.caffeine.known ? number(total.caffeine.value) : '—'} mg`, `已记录 ${total.caffeine.known ? number(total.caffeine.value) : '—'} mg`)}</h3>
       {byCaffeine.map((item, i) => <div className="row" key={i}><span>{item.name}</span><span>{number(item.amount)} mg</span></div>)}
       <Meta>{tr('The U.S. FDA cites 400 mg/day as a general reference for most healthy adults. Sensitivity, medications, and health conditions vary by person.', '美国 FDA 给多数健康成年人的一般参考值是一天 400 mg。个体敏感度、药物和健康状况会影响适用范围。')}</Meta>
       <a href="https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much" target="_blank" rel="noreferrer">{tr('FDA caffeine overview', 'FDA 咖啡因说明')}</a>
-    </> : <>
-      <section className="sheet stack"><h3>{tr('Daily tips', '营养建议')}</h3>{advice.map(text => <p key={text}>{text}</p>)}</section>
-      <section className="sheet stack"><h3>{tr('AI next-meal suggestion', 'AI 下一餐建议')}</h3>
-        <button className="secondary" disabled={!online || !facts.length || busy} onClick={ask}>{tr('Send daily totals for a suggestion', '发送当日小计并生成建议')}</button>
-        {answer && <p className="note">{answer}</p>}{error && <p role="alert">{error}</p>}
-      </section>
-      {nutrients.map(([key]) => <div className="record-edit-row row" key={key}>
-        <span>{nutrientLabel(key, lang)}</span><span>{total[key].total ? number(total[key].value) : '—'} {nutrientUnit(key, lang)} {total[key].known < total[key].total && <small>{tr('partial', '含未录项')}</small>}</span>
-      </div>)}
-      <Meta>{tr('Fill in missing portions or unknown nutrient values first. When reading package labels, check whether numbers are per serving or per 100 g / 100 mL.', '优先补记份量未知、含量不清楚的项目。查看包装营养表时，核对每份和每 100 g 或每 100 mL 的口径。')}</Meta>
-    </>}
+    <AskEntry onClick={ask} capabilities={[
+      tr('Caffeine check', '查咖啡因'),
+      tr('Next drink', '下一杯建议'),
+    ]}>{tr('Return to Ask AI to check caffeine and pick your next drink.', '回到 Ask AI，问问今天的咖啡因和下一杯怎么选。')}</AskEntry>
   </section>;
 }
 
-function Details({ record, close, edit, ask, compare, remove, skills, quickTag }) {
+function Food({ back, open, ask }) {
+  const { tr } = useI18n();
+  return <section className="screen">
+    <Top title={tr('Log food', '记食物')} back={back} />
+    <div className="columns">
+      <button className="primary" onClick={() => open('capture', 'food')}><Camera size={20} />{tr('Take photo', '拍食物')}</button>
+      <button className="secondary" onClick={() => open('label', 'food')}><ScanLine size={20} />{tr('Scan label', '拍营养表')}</button>
+    </div>
+    <AskEntry onClick={ask} capabilities={[
+      tr('Log by text', '文字记餐'),
+      tr('Estimate nutrition', '估算热量营养'),
+      tr('Meal advice', '搭配建议'),
+    ]}>{tr('Describe what you ate to log it, or ask about your meal.', '说说吃了什么直接记录，或问问这餐怎么搭配。')}</AskEntry>
+    <div className="row drink-links">
+      <button className="text" onClick={() => open('evidence', 'both')}>{tr('Photos & orders', '相册与订单')}</button>
+      <button className="text" onClick={() => open('manual', 'food')}>{tr('Food list & manual entry', '食物库与手动记录')}</button>
+    </div>
+  </section>;
+}
+
+function Details({ record, close, edit, ask, remove, skills }) {
   const { lang, tr } = useI18n();
   const [menu, setMenu] = useState(false);
-  const [text, setText] = useState('');
   const photo = record.photos?.[0]?.data ?? record.photo;
   const total = summarize([record]);
   return <section className="screen conversation">
-    <Top title={tr('Meal details', '餐食详情')} back={close}
-      action={<button className="icon" aria-label={tr('Meal options', '餐食选项')} aria-expanded={menu} onClick={() => setMenu(!menu)}><CircleEllipsis /></button>} />
+    <Top title={record.kind === 'drink' ? tr('Drink details', '饮品详情') : tr('Meal details', '餐食详情')} back={close}
+      action={<button className="text" aria-label={tr('Meal options', '餐食选项')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{tr('Options', '选项')}</button>} />
     {menu && <div className="stack menu">
       <button onClick={edit}>{tr('Edit name, time, photo, or note', '修改名称、时间、照片或备注')}</button>
-      <button onClick={() => ask(null, '', true)}>{tr('Portion & label', '份量与标签')}</button>
-      <button onClick={compare}>What If</button>
-      {record.kind === 'drink' && <button onClick={quickTag}>{tr('Save as drink preset', '存为常用饮品')}</button>}
+      <button onClick={() => ask(null, true)}>{tr('Portion & label', '份量与标签')}</button>
       <button className="text" onClick={remove}>{tr('Delete this entry', '删除这笔记录')}</button>
     </div>}
     <header className="detail-head">
@@ -152,29 +143,33 @@ function Details({ record, close, edit, ask, compare, remove, skills, quickTag }
       <div className="energy-figure"><strong className={total.kcal.total ? undefined : 'is-empty'}>{total.kcal.total ? number(total.kcal.value) : '—'}</strong><span>{nutrientUnit('kcal', lang)}</span></div>
     </div>
     {recordItems(record).map(item => <div className="record-edit-row stack" key={item.id}>
-      <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{number(item.consumed)} {amountUnit(item)}</span>}</div>
+      <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{portionText(item)}</span>}</div>
       <PortionRuler served={item.served} original={item.original?.served ?? null} consumed={item.consumed} unit={amountUnit(item)} />
+      {item.kind === 'supplement' && <SupplementAmounts item={item} />}
+      <Sources links={item.sources} />
       {item.label && <Meta>{tr(`Nutrition label · per 100 ${item.label.basis}`, `包装标签 · 每 100 ${item.label.basis}`)}</Meta>}
     </div>)}
     {record.note && <p className="note">{record.note}</p>}
-    <details>
-      <summary>{tr('Meal breakdown', '餐食明细')}</summary>
+    <Disclosure title={tr('Meal breakdown', '餐食明细')}>
       {recordItems(record).filter(item => item.original).map(item => <p key={item.id}>{tr(`Original estimate ${item.original.name} · ${number(item.original.served)} ${amountUnit(item)}`, `原始估算 ${item.original.name} · ${number(item.original.served)} ${amountUnit(item)}`)}</p>)}
-      {(record.portionHistory ?? []).map((update, i) => <p key={i}>{time(update.when)} · {update.name} · {number(update.amount)} {update.unit}</p>)}
+      {(record.portionHistory ?? []).map((update, i) => <p key={i}>{time(update.when)} · {update.name} · {portionText({ ...update, consumed: update.amount })}</p>)}
       {(record.conversation ?? []).filter(turn => turn.saved).map(turn => <p key={turn.id}>{turn.answer}</p>)}
       <div className="chips">{skills.map(raw => {
         const skill = localizeSkill(raw, lang);
-        return <button key={skill.id} onClick={() => ask(raw)}>{skill.name}</button>;
+        return <button className="skill-chip" key={skill.id} onClick={() => ask(raw)}><Sparkles size={14} aria-hidden="true" />{skill.name}</button>;
       })}</div>
-    </details>
-    <form className="chat-composer" onSubmit={event => { event.preventDefault(); ask(null, text.trim()); setText(''); }}>
-      <label className="ask-field"><span className="sr-only">{tr('Ask AI', '问 AI')}</span><input placeholder={tr('Ask AI', '问 AI')} value={text} maxLength={600} onChange={e => setText(e.target.value)} /></label>
-      <button className="primary">{tr('Ask AI', '问 AI')}</button>
-    </form>
+    </Disclosure>
+    <div className="chat-composer">
+      <AskEntry onClick={() => ask()} capabilities={record.kind === 'drink'
+        ? [tr('Edit portion', '改份量'), tr('Save shortcut', '存为常用'), tr('Ask & skills', '问答与技能')]
+        : [tr('Edit portion', '改份量'), tr('Fix item', '更正食物'), tr('Ask & skills', '问答与技能')]}>{record.kind === 'drink'
+        ? tr('Say “I drank half”, save a shortcut or ask about this drink.', '说「我只喝了半杯」、存为常用，或问这杯的营养。')
+        : tr('Say “I ate half” to change the portion, or ask about this meal.', '说「我只吃了一半」改份量，也可以问这餐的营养。')}</AskEntry>
+    </div>
   </section>;
 }
 
-function WaterEdit({ record, close, save, remove }) {
+function WaterEdit({ record, close, save, remove, ask }) {
   const { tr } = useI18n();
   const [clock, setClock] = useState(new Date(record.created).toTimeString().slice(0, 5));
   const current = recordItems(record)[0];
@@ -182,6 +177,10 @@ function WaterEdit({ record, close, save, remove }) {
   const [error, setError] = useState('');
   return <section className="screen">
     <Top title={tr('Edit water', '修改饮水')} back={close} />
+    <AskEntry onClick={ask} capabilities={[
+      tr('Adjust volume', '对话改水量'),
+      tr('Hydration Q&A', '饮水建议'),
+    ]}>{tr('Change the amount or ask about hydration.', '说说新水量，或问问今天的饮水安排。')}</AskEntry>
     <Amount label={tr('Volume (mL)', '水量 (mL)')} value={ml} onChange={setMl} />
     <label>{tr('Time', '时间')}<input type="time" value={clock} onChange={event => setClock(event.target.value)} /></label>
     <div className="chips"><button className="primary" disabled={!ml || Number(ml) <= 0 || Number(ml) > 100000 || !clock || new Date(record.day + 'T' + clock).getTime() > Date.now()} onClick={() =>
@@ -204,10 +203,8 @@ export function Journal({ account, signOut, offline }) {
   const [config, setConfig] = useState({});
   const [notice, setNotice] = useState('');
   const [install, setInstall] = useState(null);
-  const [menu, setMenu] = useState(null);
   const [installHelp, setInstallHelp] = useState(false);
   const push = useCallback(page => {
-    setMenu(null);
     if (page.type === 'settings' && !offline) api('/config').then(setConfig).catch(() => {});
     setPages(current => [...current, { ...page, key: crypto.randomUUID() }]);
   }, [offline]);
@@ -269,8 +266,8 @@ export function Journal({ account, signOut, offline }) {
   }
   async function water(volume, note = '') {
     const id = crypto.randomUUID();
-    await persist({ id, kind: 'water', name: tr('Water', '白水'), day, created: Date.now(), note,
-      served: volume, consumed: volume, nutrition: Object.fromEntries(nutrients.map(([key]) => [key, 0])) });
+    const item = waterItem(volume, lang);
+    await persist({ id, kind: 'water', name: item.name, day, created: logTime(), note, items: [item] });
   }
   function selectDate(value) { if (value && value <= localDay()) setDay(value); }
   function editor(path, kind, extras = {}) {
@@ -289,9 +286,31 @@ export function Journal({ account, signOut, offline }) {
   async function cancelPush(record) {
     await api(`/reminders/${record.id}`, { method: 'DELETE' });
   }
-  function remember(record) {
-    const copy = recordItems(record)[0];
-    push({ type: 'tag', seed: { ...copy, id: crypto.randomUUID() } });
+  function askFrom(view, showChart = false) { push({ type: 'ask', view, showChart }); }
+  function logTime() {
+    return new Date(day + 'T' + new Date().toTimeString().slice(0, 8)).getTime();
+  }
+  async function logItems(items) {
+    const copies = items.map(item => ({ ...item, id: crypto.randomUUID() }));
+    await persist({ id: crypto.randomUUID(), items: copies, day, created: logTime(),
+      kind: items.length === 1 ? items[0].kind : 'both',
+      name: items.map(i => i.name).join(lang === 'zh' ? '、' : ', ').slice(0, 100) });
+  }
+  function logDrink(tag) { return logItems([drinkPreset(tag)]); }
+  async function editItem(before, item) {
+    const latest = accountRecords.current.find(row => row.id === before.id);
+    const next = latest?.revision === before.revision && latest && revisedRecord(latest, item);
+    if (!next) throw new Error(tr('The entry changed. Check it again before saving.', '这条记录有变动，请重新核对后保存。'));
+    await persist(next);
+  }
+  async function remember(item) {
+    const tag = drinkPreset(item);
+    const others = (settings.tags ?? []).filter(t => t.name !== tag.name || t.served !== tag.served);
+    await changeSettings({ ...settings, tags: [tag, ...others] });
+  }
+  async function removeTag(tag) {
+    if (!window.confirm(tr(`Remove the shortcut for ${tag.name}?`, `移除「${tag.name}」快捷按钮？`))) return;
+    await changeSettings({ ...settings, tags: settings.tags.filter(t => t.id !== tag.id) });
   }
   async function installApp() {
     if (!install) { setInstallHelp(true); return; }
@@ -303,24 +322,18 @@ export function Journal({ account, signOut, offline }) {
       <header>
         <div className="row brand"><strong className="wordmark">FitTwin</strong><div className="row brand-actions">
           <button className="text" type="button" onClick={toggleLang} aria-label={tr('Switch to Chinese', '切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
-          <button className="text" onClick={() => push({ type: 'whatif' })}><ArrowLeftRight size={16} /> What If</button>
-          <button className="icon" aria-expanded={menu === 'settings'} aria-label={tr('More settings', '更多设置')} onClick={() => setMenu(menu === 'settings' ? null : 'settings')}><CircleEllipsis size={22} /></button>
         </div></div>
-        {menu === 'settings' && <nav className="menu stack" aria-label={tr('More settings', '更多设置')}>
-          <button onClick={() => push({ type: 'skills' })}>{tr('Skill library', '技能库')}</button>
-          <button onClick={() => push({ type: 'settings' })}>{tr('Connection & usage', '连接与用量')}</button>
-          <button onClick={() => push({ type: 'guide' })}>{tr('How to capture photos', '如何拍照识别')}</button>
-        </nav>}
         <div className="row day-title"><h1><Utensils size={22} />{tr('Food Journal', '饮食日志')}</h1>
           <label className="date-chip"><span>{dayLabel(day, lang)}</span><CalendarDays size={16} />
             <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></label></div>
         <Week day={day} entries={records} select={selectDate} />
         {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
-        <div className="quick-tags">
-          <button className="text" onClick={() => push({ type: 'tag' })}><Plus size={17} />{tr('Drink preset', '饮品标签')}</button>
-          {Object.entries(supplementNames).map(([kind, names]) => <button key={kind} onClick={() => push({ type: 'sports', kind })}>{names[lang][0]}</button>)}
-        </div>
       </header>
+      {day !== localDay() && <Meta>{tr(`Logging to ${day}`, `补记到 ${day}`)}</Meta>}
+      <nav className="log-actions" aria-label={tr('Add entry', '新增记录')}>
+        <button className="primary" onClick={() => push({ type: 'food' })}><Utensils size={20} />{tr('Food', '记食物')}</button>
+        <button className="secondary" onClick={() => push({ type: 'drinks' })}><Coffee size={20} />{tr('Drinks', '记饮品')}</button>
+      </nav>
       <div className="day-view" key={day}>
         {notice && <p role="status" className="feedback">{notice}</p>}
         {rows.some(record => record.pending) && <section className="pending-strip">
@@ -331,20 +344,19 @@ export function Journal({ account, signOut, offline }) {
           const { data, ...entry } = draft;
           selectDate(entry.day); editor(entry.path, entry.kind, { ...entry, draft: data });
         }}><Camera size={17} />{draft.data.stage === 'result' ? tr('Resume unsaved estimate', '继续未保存的估算') : tr('Resume draft capture', '继续上次拍摄')}</button>}
-        <Daily rows={rows.filter(record => !record.pending)} showAdvice={() => push({ type: 'advice' })}
-          showCaffeine={() => push({ type: 'advice', caffeineOnly: true })} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
+        <Daily day={day} rows={rows.filter(record => !record.pending)} showAdvice={() => askFrom('day')}
+          showNutrition={() => askFrom('day', true)} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
         <section className="timeline">
           <div className="row timeline-head"><h2>{day === localDay() ? tr("Today's entries", '今天的记录') : tr('Entries', '当天记录')}</h2><small>{tr(`${rows.filter(record => !record.pending).length}`, `${rows.filter(record => !record.pending).length} 笔`)}</small></div>
           <div className="timeline-list">
-            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Snap a photo or tap Manual to log a meal.', '拍一张照片，或点「手记」输入。')}</p></div>}
+            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Tap Food or Drinks to start your journal.', '点「记食物」或「记饮品」开始记录。')}</p></div>}
             {rows.filter(record => !record.pending).map(record => {
               const photo = record.photos?.[0]?.data ?? record.photo;
               const total = summarize([record]);
               return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
                 <time>{time(record.created)}</time>
                 <span className="entry-mark">{photo ? <img src={photo} alt="" /> : record.kind === 'water' ? <Droplet /> : record.kind === 'drink' ? <Coffee /> : <Utensils />}</span>
-                <span className="entry-text">{record.name}<small>{record.kind === 'drink' || record.kind === 'water'
-                  ? `${number(total.fluid.value)} mL` : recordItems(record).length > 1 ? tr(`${recordItems(record).length} items`, `${recordItems(record).length} 项`) : recordItems(record)[0].source === 'estimate' ? tr('Photo estimate', '拍照估算') : tr('Manual', '手记')}</small></span>
+                <span className="entry-text">{record.name}<small>{recordItems(record).length > 1 ? tr(`${recordItems(record).length} items`, `${recordItems(record).length} 项`) : portionText(recordItems(record)[0])}</small></span>
                 <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.total ? number(total.kcal.value) : '—'} ${nutrientUnit('kcal', lang)}`}</span>
                 <ChevronRight size={16} />
               </button>;
@@ -352,34 +364,38 @@ export function Journal({ account, signOut, offline }) {
           </div>
         </section>
       </div>
-      <div className="dock">
-        {day !== localDay() && <Meta>{tr(`Logging to ${day}`, `补记到 ${day}`)}</Meta>}
-        {menu === 'entry' && <nav className="menu stack" aria-label={tr('Manual or import', '手记或导入')}>
-          <button onClick={() => editor('manual', 'food')}>{tr('Log food manually', '手记食物')}</button>
-          <button onClick={() => editor('manual', 'drink')}>{tr('Log drink manually', '手记饮品')}</button>
-          <button onClick={() => editor('evidence', 'both')}>{tr('Library, order, or text', '相册、订单或文字')}</button>
-        </nav>}
-        <nav className="dock-actions" aria-label={tr('Add entry', '新增记录')}>
-          <button className="dock-snap" onClick={() => editor('capture', 'food')}><Camera size={20} />{tr('Snap food', '拍食物')}</button>
-          <button onClick={() => editor('capture', 'drink')}><Coffee size={20} />{tr('Snap drink', '拍饮品')}</button>
-          <button className="dock-manual" aria-expanded={menu === 'entry'} onClick={() => setMenu(menu === 'entry' ? null : 'entry')}><PencilLine size={18} />{tr('Manual', '手记')}</button>
-        </nav>
-      </div>
+      <footer className="home-footer" aria-label={tr('Account & tools', '账号与工具')}>
+        <div className="row home-footer-account">
+          <span className="muted">{account}</span>
+          <button className="text" type="button" onClick={() => signOut().catch(error => setNotice(error.message))}><LogOut size={15} />{tr('Sign out', '退出登录')}</button>
+        </div>
+        <div className="chips home-footer-links">
+          <button type="button" onClick={() => push({ type: 'settings' })}>{tr('Connection & usage', '连接与用量')}</button>
+          <button type="button" onClick={() => push({ type: 'skills' })}>{tr('Skill library', '技能库')}</button>
+          <button type="button" onClick={() => push({ type: 'guide' })}>{tr('How to capture photos', '如何拍照识别')}</button>
+        </div>
+      </footer>
     </div>
     {pages.map((page, index) => {
       const record = records.find(value => value.id === page.id);
       let screen;
-      if (page.type === 'editor') {
+      if (page.type === 'food') {
+        screen = <Food back={close} open={editor} ask={() => askFrom('food')} />;
+      } else if (page.type === 'drinks') {
+        screen = <Drinks back={close} open={path => editor(path, 'drink')} water={() => push({ type: 'water' })}
+          ask={() => askFrom('drink')} sports={kind => push({ type: 'sports', kind })}
+          tags={settings.tags} log={logDrink} remove={removeTag} />;
+      } else if (page.type === 'editor') {
         const { entry } = page;
         screen = <RecordEditor entry={entry} day={entry.day} config={signedConfig} tags={settings.tags ?? []} onClose={close}
           onDraft={value => changeDraft(value, { path: entry.path, kind: entry.kind, id: entry.id, day: entry.day })
             .catch(() => setNotice(tr('Could not save draft.', '草稿未能保存。')))}
-          onTag={() => push({ type: 'tag' })}
           onSave={async next => {
             const permission = next.pending && signedConfig.pushKey ? notificationSubscription(signedConfig.pushKey).then(value => ({ value }), error => ({ error })) : null;
             await persist(next);
             if (draft?.id === entry.id) await changeDraft(null, entry);
-            close();
+            if (entry.record) close();
+            else setPages([]);
             if (permission) {
               const result = await permission;
               if (result.error) setNotice(tr('Could not schedule reminder. You can still confirm the drink in your journal.', '这条提醒未能设置。你仍可在餐记确认饮用量。'));
@@ -387,10 +403,10 @@ export function Journal({ account, signOut, offline }) {
             } else if (next.pending) setNotice(tr('Saved to Pending drinks. Push notifications are off.', '已加入待确认饮品。通知推送暂未开启。'));
           }}
           onAsk={(preview, apply) => push({ type: 'ask', preview, apply })}
-          onWhatIf={preview => push({ type: 'whatif', preview })}
         />;
       } else if (page.type === 'pending' && record) {
-        screen = <PendingDrink record={record} close={close} compare={() => push({ type: 'whatif', preview: record })}
+        screen = <PendingDrink record={record} close={close} reminders={!!signedConfig.pushKey}
+          ask={() => push({ type: 'ask', id: record.id })}
           confirm={async next => { await persist(next); if (record.remindAt) await cancelPush(record).catch(() => {}); close(); }}
           postpone={async () => { await schedule(record); close(); }}
           cancel={async () => { await cancelPush(record); await persist({ ...record, remindAt: null }); }}
@@ -398,36 +414,39 @@ export function Journal({ account, signOut, offline }) {
       } else if (page.type === 'details' && record) {
         screen = <Details record={record} close={close} skills={skills}
           edit={() => editor('edit', record.kind === 'drink' ? 'drink' : 'food', { record, day: record.day })}
-          ask={(skill, question, editPortion) => push({ type: 'ask', id: record.id, skill, question, editPortion })}
-          compare={() => push({ type: 'whatif', id: record.id })} quickTag={() => remember(record)}
+          ask={(skill, editPortion) => push({ type: 'ask', id: record.id, skill, editPortion })}
           remove={async () => { if (await forget(record)) close(); }} />;
-      } else if (page.type === 'ask' && (page.preview || record)) {
-        screen = <Conversation initial={record ?? page.preview} today={todayCaffeine} config={signedConfig} skill={page.skill}
-          initialText={page.question} editPortion={page.editPortion} back={close}
-          save={async next => { if (page.apply) page.apply(next); else await persist(next); }} />;
+      } else if (page.type === 'ask' && (page.view || page.preview || record)) {
+        screen = <Conversation initial={record ?? page.preview} draft={!!page.preview} today={todayCaffeine} config={signedConfig}
+          account={account} view={page.view ?? 'meal'} day={day} rows={rows} settings={settings}
+          skill={page.skill} editPortion={page.editPortion} back={close} onLog={logItems} onPreset={remember} onEdit={editItem}
+          save={page.apply ?? persist} onConfirmPending={async next => {
+            await persist({ ...next, pending: false, remindAt: null });
+            if (next.remindAt) await cancelPush(next).catch(() => {});
+            setPages(current => current.slice(0, -2));
+          }}>
+          {page.view === 'day' && <DailyOverview day={day} rows={rows} settings={settings}
+            showChart={page.showChart} onCaffeine={() => push({ type: 'caffeine' })} />}
+        </Conversation>;
+      } else if (page.type === 'caffeine') {
+        screen = <Caffeine rows={rows.filter(row => !row.pending)} close={close} ask={close} />;
       } else if (page.type === 'water') {
         screen = <WaterLog records={rows} settings={settings} config={signedConfig} back={close} onAdd={water}
           onUndo={async item => { if (!(await forget(item, false))) throw new Error(tr('Could not undo water entry. Try again.', '撤销饮水失败，请重试。')); }}
-          onSettings={changeSettings} onEdit={showRecord} onDrink={() => editor('manual', 'drink')} />;
+          onSettings={changeSettings} onEdit={showRecord} onDrink={() => push({ type: 'drinks' })}
+          logDrink={logDrink} ask={() => askFrom('water')} />;
       } else if (page.type === 'water-edit' && record) {
-        screen = <WaterEdit record={record} close={close} save={async next => { await persist(next); close(); }}
+        screen = <WaterEdit key={record.revision} record={record} close={close} ask={() => push({ type: 'ask', id: record.id })} save={async next => { await persist(next); close(); }}
           remove={async () => { if (await forget(record)) close(); }} />;
       } else if (page.type === 'sports') {
-        screen = <Supplement config={signedConfig} kind={page.kind} preset={settings.sports?.[page.kind]} back={close}
+        screen = <Supplement config={signedConfig} ask={() => askFrom(page.kind)} kind={page.kind} preset={settings.sports?.[page.kind]} back={close}
           remember={value => changeSettings({ ...settings, sports: { ...settings.sports, [page.kind]: value } })}
           save={async item => {
-            await persist({ id: crypto.randomUUID(), day, created: Date.now(), kind: 'supplement', name: item.name, items: [item] });
-            close();
+            await logItems([item]);
+            setPages([]);
           }} />;
-      } else if (page.type === 'tag') {
-        screen = <DrinkTag seed={page.seed} config={signedConfig} back={close}
-          onSave={async item => { await changeSettings({ ...settings, tags: [...(settings.tags ?? []).filter(tag => tag.id !== item.id), item] }); close(); }} />;
       } else if (page.type === 'skills') {
         screen = <Skills custom={settings.skills ?? []} close={close} save={value => changeSettings({ ...settings, skills: value })} />;
-      } else if (page.type === 'advice') {
-        screen = <Advice rows={rows.filter(value => !value.pending)} close={close} caffeineOnly={page.caffeineOnly} settings={settings} online={signedConfig.questions} />;
-      } else if (page.type === 'whatif') {
-        screen = <WhatIf records={rows} day={day} recent={records.filter(value => value.day < day && !value.pending && value.kind !== 'water' && recordItems(value).some(item => item.consumed != null)).sort((a, b) => b.created - a.created).slice(0, 6)} preview={page.preview} selected={page.id} back={close} />;
       } else if (page.type === 'settings') {
         screen = <section className="screen">
           <Top title={tr('Connection & usage', '连接与用量')} back={close} />

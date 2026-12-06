@@ -1,83 +1,78 @@
 import React, { useState } from 'react';
-import { Bookmark, Droplet } from 'lucide-react';
+import { Bookmark, Camera, Coffee, Droplet, Plus, ScanLine, Sparkles, X } from 'lucide-react';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
-import { blankItem, ItemInputs, LabelEditor } from './RecordEditor.jsx';
-import { amount, comparePortion, fields, intake, recordItems, summarize, validAmount, waterRange } from '../shared/nutrition.js';
+import { applyPortion, supplementItem, supplementNames } from '../shared/journal-context.js';
+import { LabelEditor } from './RecordEditor.jsx';
+import { amount, fields, recordItems, summarize, validAmount, waterRange } from '../shared/nutrition.js';
 import { parseSkill } from '../shared/skills.js';
 import audit from '../shared/portion-audit.json';
 import recipe from '../shared/recipe-question.json';
-import { Amount, Meta, number, Top, time } from './ui.jsx';
+import { Amount, AskEntry, Disclosure, Meta, number, Top, time } from './ui.jsx';
 import { VesselIcon, WaterBottleProgress } from './WaterGraphics.jsx';
 
 export const builtInSkills = [audit, recipe].map(parseSkill);
-export const supplementNames = {
-  powder: { en: ['Protein powder', 'scoop'], zh: ['蛋白粉', '勺'] },
-  creatine: { en: ['Creatine', 'serving'], zh: ['肌酸', '份'] },
-  gel: { en: ['Energy gel', 'packet'], zh: ['能量胶', '袋'] },
-};
-const scenarioKeys = ['kcal', 'protein', 'sugar', 'caffeine', 'fluid'];
-
-export function WhatIf({ records, recent = [], day, preview, selected, back }) {
-  const { lang, tr } = useI18n();
-  const entries = records.filter(row => !row.pending).map(row => ({ ...row, items: recordItems(row).filter(item => item.consumed != null) }))
-    .filter(row => row.items.length);
-  const example = { id: 'example', name: tr('Sample latte · 300 mL', '示例拿铁 · 300 mL'), kind: 'drink', served: 300, consumed: 300,
-    nutrition: { kcal: 150, protein: 8, sugar: 10, caffeine: 80 } };
-  const [choice, setChoice] = useState(preview ? 'preview' : selected ?? entries[0]?.id ?? 'example');
-  const [portion, setPortion] = useState('0.5');
-  const [custom, setCustom] = useState('');
-  const adding = !entries.some(record => record.id === choice);
-  const selectedItems = choice === 'example' ? [example] : choice === 'preview' ? recordItems(preview) : [...entries, ...recent].find(row => row.id === choice) ? recordItems([...entries, ...recent].find(row => row.id === choice)) : [];
-  const ratio = portion === 'custom' ? amount(custom) == null ? null : Number(custom) / 100 : Number(portion);
-  const base = summarize(entries);
-  const usable = ratio != null && validAmount(ratio) && ratio <= 10;
-  const options = [
-    ['0', tr('Skip entry', '跳过这笔')],
-    ['0.5', adding ? tr('Add half', '加半份') : tr('Half portion', '改为一半')],
-    ['1', adding ? tr('Add one', '加一份') : tr('Original', '原份量')],
-    ['2', adding ? tr('Add two', '加两份') : tr('Double', '再加一份')],
-    ['custom', tr('Custom %', '自定比例')],
-  ];
-  const totals = scenarioKeys.map(key => {
-    const current = base[key];
-    const internal = selectedItems.map(item => {
-      const basis = item.consumed ?? (adding ? item.served : null);
-      if (ratio === 0 && adding || !adding && ratio === 1) return 0;
-      if (basis == null) return null;
-      return adding ? intake(item, basis * ratio)[key] : comparePortion(item, basis * ratio)[key].delta;
-    });
-    const delta = !internal.length || internal.some(n => n == null) ? null : internal.reduce((sum, n) => sum + n, 0);
-    const value = current.value == null || delta == null ? null : Math.max(0, current.value + delta);
-    return { key, current, value, delta };
-  });
-  return <section className="screen">
-    <Top title="What If" back={back} backText={tr('Close', '关闭')} />
-    <h3>{day}</h3>
-    <label>{tr('Scenario item', '试算对象')}<select value={choice} onChange={e => setChoice(e.target.value)}>
-      {entries.length > 0 && <optgroup label={tr('Logged on this day', '当天记录')}>{entries.map(record => <option key={record.id} value={record.id}>{record.name}</option>)}</optgroup>}
-      {recent.length > 0 && <optgroup label={tr('Recent meals', '近期饮食')}>{recent.map(record => <option key={record.id} value={record.id}>{record.name} · {record.day}</option>)}</optgroup>}
-      {preview && <option value="preview">{tr('Preview', '待确认')} · {preview.name}</option>}
-      <option value="example">{tr('Sample latte · 300 mL', '示例拿铁 · 300 mL')}</option>
-    </select></label>
-    <div className="chips">{options.filter(([value]) => !adding || value !== '0').map(([value, title]) =>
-      <button key={value} aria-pressed={portion === value} onClick={() => setPortion(value)}>{title}</button>)}</div>
-    {portion === 'custom' && <Amount label={tr('Custom percentage (%)', '自定比例 (%)')} value={custom} onChange={setCustom} max={1000} />}
-    <table className="comparison"><thead><tr><th>{tr('Daily intake', '当天摄入')}</th><th>{tr('A · Logged', 'A · 已记录')}</th><th>{tr('B · What if', 'B · 假设')}</th><th>{tr('Change', '变化')}</th></tr></thead>
-      <tbody>{totals.map(({ key, current, value, delta }) => {
-        const label = nutrientLabel(key, lang);
-        const unit = nutrientUnit(key, lang);
-        return <tr key={key}><th>{label}<small>{unit}</small></th>
-          <td>{number(current.value)}{current.known < current.total && <small>{tr('partial', '含未录项')}</small>}</td>
-          <td>{usable ? number(value) : '—'}</td><td className={usable && delta > 0 ? 'up' : usable && delta < 0 ? 'down' : undefined}>{usable ? (delta > 0 ? '+' : '') + number(delta) : '—'}</td></tr>;
-      })}</tbody>
-    </table>
-    <Meta>{tr('What-if results are for comparison only and are not saved.', '假设结果只用于对比。')}</Meta>
+function DrinkShortcuts({ tags, log, remove }) {
+  const { tr } = useI18n();
+  const [manage, setManage] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  if (!tags?.length) return null;
+  async function choose(tag) {
+    if (busy) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      if (manage) {
+        await remove(tag);
+        if (tags.length === 1) setManage(false);
+      } else {
+        await log(tag);
+        setStatus(tr(`Logged one ${tag.name}.`, `已记录一杯${tag.name}。`));
+      }
+    } catch (issue) { setStatus(issue.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="stack shortcuts">
+    <div className="row"><h3>{tr('My drinks', '常用饮品')}</h3>
+      {remove && <button className="text" disabled={busy} onClick={() => { setStatus(''); setManage(!manage); }}>
+        {manage ? tr('Done', '完成') : tr('Manage', '管理')}</button>}</div>
+    <div className="columns">{tags.map(tag => <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
+      <Coffee size={20} /><span>{tag.name}<small>{manage ? tr('Remove shortcut', '移除快捷按钮') :
+        tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')}</small></span>
+      {manage ? <X size={16} /> : <Plus size={16} />}
+    </button>)}</div>
+    {status && <p role="status" className="muted">{status}</p>}
   </section>;
 }
 
-export function PendingDrink({ record, close, confirm, postpone, cancel, remove, compare }) {
+export function Drinks({ back, open, ask, sports, water, tags, log, remove }) {
+  const { lang, tr } = useI18n();
+  return <section className="screen drinks">
+    <Top title={tr('Log a drink', '记饮品')} back={back} />
+    <div className="columns">
+      <button className="primary" onClick={() => open('capture')}><Camera size={20} />{tr('Take photo', '拍饮品')}</button>
+      <button className="secondary" onClick={() => open('label')}><ScanLine size={20} />{tr('Scan label', '拍杯贴或标签')}</button>
+    </div>
+    <AskEntry onClick={ask} capabilities={[
+      tr('Log drink', '文字记饮品'),
+      tr('Save shortcut', '存常用按钮'),
+      tr('Caffeine check', '查品牌咖啡因'),
+    ]}>{tr('Describe a drink, save a 1-tap shortcut, or ask about caffeine.', '说说喝了什么、创建常用快捷按钮，或查咖啡因。')}</AskEntry>
+    <DrinkShortcuts tags={tags} log={log} remove={remove} />
+    <div className="row drink-links">
+      <button className="text" onClick={water}><Droplet size={17} />{tr('Water', '记白水')}</button>
+      <button className="text" onClick={() => open('manual')}>{tr('Drink list & manual entry', '饮品库与手动记录')}</button>
+    </div>
+    <section className="stack sports"><h3>{tr('Training supplements', '训练补给')}</h3>
+      <div className="chips">{Object.entries(supplementNames).map(([kind, names]) =>
+        <button key={kind} onClick={() => sports(kind)}>{names[lang][0]}</button>)}</div>
+    </section>
+  </section>;
+}
+
+export function PendingDrink({ record, close, confirm, postpone, cancel, remove, ask, reminders }) {
   const { tr } = useI18n();
   const drink = recordItems(record)[0];
   const [whole, setWhole] = useState(drink.served ?? '');
@@ -86,8 +81,10 @@ export function PendingDrink({ record, close, confirm, postpone, cancel, remove,
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const full = amount(whole);
-  const actual = preset == null ? amount(consumed) : full * preset;
-  const valid = validAmount(actual) && actual > 0 && (full == null || (validAmount(full) && actual <= full));
+  const item = { ...drink, served: full };
+  const next = preset != null ? applyPortion(item, { kind: 'fraction', value: preset })
+    : applyPortion(item, { kind: 'amount', value: amount(consumed), unit: 'mL' });
+  const valid = next && (next.consumed > 0 || next.servingFraction > 0) && (full == null || full > 0 && validAmount(full));
   async function work(action) {
     setBusy(true);
     setError('');
@@ -97,26 +94,35 @@ export function PendingDrink({ record, close, confirm, postpone, cancel, remove,
   return <section className="screen">
     <Top title={tr('Confirm drink', '确认饮用量')} back={close} />
     <h3>{record.name}</h3><Meta>{record.day} {time(record.created)}</Meta>
-    {drink.served > 0 ? <Meta>{tr(`Full cup reference ${number(drink.served)} mL`, `整杯参考容量 ${number(drink.served)} mL`)}</Meta> :
-      <Amount label={tr('Full cup volume (mL, optional)', '整杯容量（mL，未知可留空）')} value={whole} onChange={setWhole} />}
+    <AskEntry onClick={ask} capabilities={[
+      tr('Confirm amount', '确认饮用量'),
+      tr('Save shortcut', '存为常用'),
+      tr('Caffeine Q&A', '问咖啡因'),
+    ]}>{tr('Tell me how much you drank, or save a shortcut.', '说「我喝了半杯」确认份量，或存为常用饮品。')}</AskEntry>
+    {drink.served > 0 && <Meta>{tr(`Full cup reference ${number(drink.served)} mL`, `整杯参考容量 ${number(drink.served)} mL`)}</Meta>}
     <div className="chips">
-      <button disabled={!full} onClick={() => setPreset(0.5)} aria-pressed={preset === 0.5}>{tr('Half cup', '半杯')}</button>
-      <button disabled={!full} onClick={() => setPreset(1)} aria-pressed={preset === 1}>{tr('Full cup', '全杯')}</button>
+      <button onClick={() => setPreset(0.5)} aria-pressed={preset === 0.5}>{tr('Half cup', '半杯')}</button>
+      <button onClick={() => setPreset(1)} aria-pressed={preset === 1}>{tr('Full cup', '全杯')}</button>
     </div>
-    <Amount label={tr('Amount consumed (mL)', '实际喝了多少（mL）')} value={preset == null ? consumed : actual} onChange={v => { setPreset(null); setConsumed(v); }} />
-    {drink.served > 0 && <button className="text" onClick={compare}>{tr('What If · compare portions', 'What If · 试算喝不同份量')}</button>}
+    <Disclosure title={tr('Enter mL', '按毫升记录')} className="more-options">
+      <div className="stack">
+        {!drink.served && <Amount label={tr('Full cup volume (optional)', '整杯容量（选填）')} value={whole} onChange={setWhole} />}
+        <Amount label={tr('Amount consumed (mL)', '实际饮用量（mL）')} value={preset == null ? consumed : next?.consumed}
+          onChange={v => { setPreset(null); setConsumed(v); }} />
+      </div>
+    </Disclosure>
     {record.remindAt > Date.now() && <Meta>{tr(`Reminder at ${time(record.remindAt)}`, `提醒时间 ${time(record.remindAt)}`)}</Meta>}
     {error && <p role="alert" className="error">{error}</p>}
     <div className="stack">
-      <button className="primary" disabled={!valid || busy} onClick={() => work(() => confirm({ ...record, pending: false, remindAt: null, items: [{ ...drink, served: full, consumed: actual }] }))}>{tr('Save drink', '保存饮用量')}</button>
-      <button className="secondary" disabled={busy} onClick={() => work(postpone)}>{tr('Remind me in 20 min', '20 分钟后提醒')}</button>
+      <button className="primary" disabled={!valid || busy} onClick={() => work(() => confirm({ ...record, pending: false, remindAt: null, items: [next] }))}>{tr('Save drink', '保存饮用量')}</button>
+      {reminders && <button className="secondary" disabled={busy} onClick={() => work(postpone)}>{tr('Remind me in 20 min', '20 分钟后提醒')}</button>}
       {record.remindAt && <button className="text" disabled={busy} onClick={() => work(cancel)}>{tr('Cancel reminder', '关闭这条提醒')}</button>}
       <button className="text" disabled={busy} onClick={remove}>{tr('Delete pending drink', '删除待确认饮品')}</button>
     </div>
   </section>;
 }
 
-export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdit, onDrink, onSettings }) {
+export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdit, onDrink, onSettings, logDrink, ask }) {
   const { tr } = useI18n();
   const [mode, setMode] = useState('');
   const [ml, setMl] = useState('');
@@ -154,6 +160,12 @@ export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdi
       <Meta>{settings.waterGoal ? tr(`Goal ${number(settings.waterGoal)} mL`, `目标 ${number(settings.waterGoal)} mL`) : tr('Set a water goal', '设置饮水目标')}</Meta>
     </div>
     <WaterBottleProgress volume={summary.value} goal={settings.waterGoal} pour={pour} onSetGoal={() => setMode(mode === 'goal' ? '' : 'goal')} />
+    <AskEntry onClick={ask} capabilities={[
+      tr('Log water', '一句话记水'),
+      tr('Drink shortcut', '存常用饮品'),
+      tr('Hydration Q&A', '补水建议'),
+    ]}>{tr('Log water by text, save your usual drink, or ask about hydration.', '说说喝了多少水、存常用饮品，或问问今日饮水量。')}</AskEntry>
+    <DrinkShortcuts tags={settings.tags} log={logDrink} />
     <div className="water-vessels">
       {[
         [250, tr('Small cup', '小杯'), '250 mL'],
@@ -193,13 +205,13 @@ export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdi
     {mode === 'photo' && <div className="sheet stack">
       <Capture mode="label" more={1} photos={photos} onChange={setPhotos} />
       <label>{tr('Note', '说明')}<textarea value={memo} maxLength={600} onChange={e => setMemo(e.target.value)} placeholder={tr('e.g., bottle says 500 mL', '例如，瓶身标注 500 mL')} /></label>
-      <button className="secondary" disabled={busy || !config.ai || !photos.length} onClick={() => perform(async () => {
+      <button className="secondary ai-inline-btn" disabled={busy || !config.ai || !photos.length} onClick={() => perform(async () => {
         const result = await api('/estimate', { method: 'POST', body: { kind: 'drink', source: 'photo',
           photos: [photos[0].data], note: `Estimate only the actual water volume shown, leaving unknown values null. ${memo}` } });
         const volume = result.items[0]?.served;
         if (!volume) throw new Error(tr('Could not estimate volume. Enter mL manually.', '无法估出容量。请手动确认毫升数。'));
         setEstimate(volume); setMl(volume);
-      })}>{tr('Send photo to estimate', '发送照片并估算')}</button>
+      })}><Sparkles size={17} aria-hidden="true" />{tr('Send photo to estimate', '发送照片并估算')}</button>
       {estimate != null && <Meta>{tr(`Estimated ${number(estimate)} mL. Confirm before adding.`, `估算 ${number(estimate)} mL，请核对后添加。`)}</Meta>}
     </div>}
     {['custom', 'photo'].includes(mode) && <div className="stack">
@@ -221,10 +233,11 @@ export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdi
   </section>;
 }
 
-export function Supplement({ config, kind, preset, back, save, remember }) {
+export function Supplement({ config, ask, kind, preset, back, save, remember }) {
   const { lang, tr } = useI18n();
   const [name, unit] = supplementNames[kind][lang];
-  const [label, setLabel] = useState(null);
+  const [productName, setProductName] = useState(preset?.name ?? '');
+  const [label, setLabel] = useState(preset?.label ?? null);
   const [labelOpen, setLabelOpen] = useState(false);
   const [grams, setGrams] = useState(preset?.grams ?? '');
   const [count, setCount] = useState(1);
@@ -238,18 +251,25 @@ export function Supplement({ config, kind, preset, back, save, remember }) {
     setBusy(true);
     setError('');
     try {
-      const data = Object.fromEntries(useful.map(key => [key, amount(values[key])]).filter(([, n]) => validAmount(n)));
-      const item = { ...blankItem('supplement'), name, served: 1, consumed: Number(count), unit,
-        nutrition: data, label, gramsPerUnit: amount(grams), sportsKind: kind };
+      const recipe = { name: productName.trim(), grams, values, label };
+      const item = supplementItem(kind, Number(count), lang, recipe);
+      if (favorite) await remember(recipe);
       await save(item);
-      if (favorite) await remember({ grams, values });
     } catch { setError(tr('Could not save entry. Try again.', '记录未能保存，请重试。')); }
     finally { setBusy(false); }
   }
   return <section className="screen">
     <Top title={name} back={back} />
+    <AskEntry onClick={ask} capabilities={[
+      tr('Log servings', '一句话记份数'),
+      tr('Training timing', '训练搭配'),
+      tr('Nutrition Q&A', '配方答疑'),
+    ]}>{tr(`Log servings of ${name} or ask how to pair with training.`, `说说用了几份${name}，或聊聊和力量训练的搭配。`)}</AskEntry>
     <div className="chips">{[0.5, 1, 1.5, 2].map(n => <button key={n} aria-pressed={Number(count) === n} onClick={() => setCount(n)}>{n} {unit}</button>)}</div>
     <Amount label={tr(`Amount (${unit})`, `食用了多少${unit}`)} value={count} onChange={setCount} max={100} />
+    {!preset && <Meta>{tr('Add the label to include nutrients. You can also save just the serving count.', '有包装就按标签换算，也可以先记份数。')}</Meta>}
+    <Disclosure title={tr('Recipe & nutrition label', '配方和营养标签')} className="more-options">
+    <div className="stack"><label>{tr('Product name', '产品名称')}<input maxLength={100} value={productName} onChange={e => setProductName(e.target.value)} /></label>
     <Amount label={tr(`Weight per ${unit} (g)`, `每${unit}重量 (g)`)} value={grams} onChange={setGrams} />
     <button className="secondary" onClick={() => setLabelOpen(!labelOpen)}>{tr('Scan or enter nutrition label', '拍营养表或填标签')}</button>
     {labelOpen && <LabelEditor initial={label} allowAI={config.ai && kind !== 'creatine'} onUse={next => { setLabel(next); setLabelOpen(false); }} />}
@@ -258,40 +278,9 @@ export function Supplement({ config, kind, preset, back, save, remember }) {
     ))}>{tr(`Calculate per ${unit} from label`, `按标签换算每${unit}含量`)}</button>}
     <div className="columns">{fields.filter(([key]) => useful.includes(key)).map(([key]) =>
       <Amount key={key} label={tr(`${nutrientLabel(key, lang)} per ${unit} (${nutrientUnit(key, lang)})`, `每${unit}${nutrientLabel(key, lang)} (${nutrientUnit(key, lang)})`)} value={values[key]} onChange={v => setValues({ ...values, [key]: v })} />)}</div>
-    <label className="check"><input type="checkbox" checked={favorite} onChange={e => setFavorite(e.target.checked)} />{tr('Save as preset', '记为常用配方')}</label>
+    <label className="check"><input type="checkbox" checked={favorite} onChange={e => setFavorite(e.target.checked)} />{tr('Save as preset', '记为常用配方')}</label></div></Disclosure>
     {error && <p role="alert" className="error">{error}</p>}
-    <button className="primary" disabled={busy} onClick={submit}>{tr('Save', '保存')}</button>
-  </section>;
-}
-
-export function DrinkTag({ seed, config, back, onSave }) {
-  const { tr } = useI18n();
-  const [item, setItem] = useState(seed ?? blankItem('drink'));
-  const [photos, setPhotos] = useState([]);
-  const [manual, setManual] = useState(Boolean(seed));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function recognize() {
-    setBusy(true); setError('');
-    try {
-      const result = await api('/estimate', { method: 'POST', body: { kind: 'drink', source: 'label',
-        photos: photos.map(photo => photo.data), note: 'Read the cup sticker or package label, leaving unknown cup size, sweetness, and milk fields null.' } });
-      if (!result.items.length) throw new Error(tr('No drink detected on this sticker. Retake or enter manually.', '这张杯贴未读出饮品。可以重拍或手填。'));
-      setItem({ ...item, ...result.items[0] });
-      setManual(true);
-    } catch (issue) { setError(issue.message); }
-    finally { setBusy(false); }
-  }
-  return <section className="screen">
-    <Top title={tr('New drink preset', '新建饮品标签')} back={back} />
-    <Capture photos={photos} onChange={setPhotos} more={2} mode="label" />
-    <button className="secondary" disabled={!config.ai || !photos.length || busy} onClick={recognize}>{tr('Read cup sticker', '识别杯贴')}</button>
-    <button className="text" onClick={() => setManual(!manual)}>{tr('Enter manually', '手动填写')}</button>
-    {manual && <ItemInputs item={item} change={setItem} />}
-    {error && <p role="alert" className="error">{error}</p>}
-    <button className="primary" disabled={!item.name.trim() || !validAmount(item.served) || item.served <= 0 || busy}
-      onClick={() => onSave({ ...item, consumed: item.served, id: item.id ?? crypto.randomUUID() })
-        .catch(issue => setError(issue.message))}>{tr('Save preset', '保存标签')}</button>
+    <button className="primary" disabled={busy || !validAmount(amount(count)) || Number(count) <= 0 || Number(count) > 100} onClick={submit}>{tr('Save', '保存')}</button>
   </section>;
 }
 

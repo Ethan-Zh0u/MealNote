@@ -19,15 +19,19 @@ export const validAmount = n => Number.isFinite(n) && n >= 0 && n <= 100_000;
 
 export function intake(item, consumed = item.consumed) {
   const reference = item.nutritionBasis ?? item.served;
-  const ratio = consumed === 0 ? 0 : !validAmount(consumed) || !reference ? null : consumed / reference;
+  const ratio = consumed === 0 ? 0 : validAmount(consumed) && reference > 0 ? consumed / reference :
+    consumed == null && validAmount(item.servingFraction) ? item.servingFraction : null;
   return Object.fromEntries(nutrients.map(([key]) => {
     if (key === 'fluid') return [key, ['drink', 'water'].includes(item.kind) ? consumed ?? null : 0];
     if (key === 'caffeine' && validAmount(item.fixedCaffeine) && validAmount(consumed) && item.served > 0) {
-      return item.fixedCaffeine * consumed / item.served;
+      return [key, item.fixedCaffeine * consumed / item.served];
     }
-    const label = item.label?.basis === amountUnit(item) ? item.label.values?.[key] : null;
+    const label = item.label?.values?.[key];
+    const labelAmount = item.label?.basis === amountUnit(item) ? consumed
+      : item.kind === 'supplement' && item.label?.basis === 'g' && item.gramsPerUnit > 0 && validAmount(consumed)
+        ? consumed * item.gramsPerUnit : null;
     let value = item.nutrition?.[key];
-    if (validAmount(label) && validAmount(consumed)) return [key, label * consumed / 100];
+    if (validAmount(label) && validAmount(labelAmount)) return [key, label * labelAmount / 100];
     if (!validAmount(value)) value = null;
     return [key, ratio === 0 ? 0 : ratio === null || value == null ? null : value * ratio];
   }));
@@ -35,7 +39,7 @@ export function intake(item, consumed = item.consumed) {
 
 export function summarize(records) {
   const confirmed = records.filter(record => !record.pending).flatMap(recordItems)
-    .filter(item => item.consumed != null);
+    .filter(item => item.consumed != null || validAmount(item.servingFraction));
   const values = confirmed.map(item => intake(item));
   return Object.fromEntries(nutrients.map(([key]) => {
     const known = values.map(value => value[key]).filter(value => value !== null);
@@ -92,9 +96,13 @@ export function readLabel(text, fallback = 'g') {
   return { basis, values, confirmed: /100\s*(毫升|克|m[lL]|g\b)/i.test(text) };
 }
 
+export function isHypothetical(question) {
+  return /如果|假如|假设|要是|打算|计划|明天|应该|是否|会怎样|会怎么样|会不会|要不要|值不值得|\b(?:if|should|what happens|tomorrow|planning to|suppose)\b/i.test(question);
+}
+
 export function proposedChange(question, item) {
   const q = question.trim();
-  if (!q || /[?？]|如果|假如|想要|打算|没吃|没喝|能不能|应该|是否|多少|怎么|吗|^if\b|\b(?:would|could|should|how|did|haven't|didn't)\b/i.test(q)) return null;
+  if (!q || isHypothetical(q) || /[?？]|如果|假如|想要|打算|没吃|没喝|能不能|应该|是否|多少|怎么|吗|^if\b|\b(?:would|could|should|how|did|haven't|didn't)\b/i.test(q)) return null;
   const unit = amountUnit(item);
   const noNumberFinished = /^(?:我)?(?:把)?(?:刚刚|刚才|也|又)?(?:剩下的|剩下的半[杯瓶份碗个]|剩下半[杯瓶份碗个]|剩下那半[杯瓶份碗个])(?:也|都)?(?:吃完了|喝完了|吃了|喝了)[。！!]*$|^i (?:finished|ate|drank) (?:the rest|the other half)[!.]*$/i.test(q);
   const numberUnit = unit === 'mL' ? '(?:m[lL]|毫升)' : unit === 'g' ? '(?:g|克)' : '(?:份|勺|袋)';
@@ -108,12 +116,17 @@ export function proposedChange(question, item) {
   const pieces = q.match(/^一(?:包|袋|盒)\s*(\d+)\s*(?:颗|个|块|片)\s*[，,、 ]*(?:我)?吃了\s*(\d+)\s*(?:颗|个|块|片)[。！!]*$/);
   if (pieces && Number(pieces[1]) > 0 && validAmount(served)) consumed = served * Number(pieces[2]) / Number(pieces[1]);
 
-  if (/^(?:我)?(?:只)?(?:吃了|喝了)(?:一半|半[杯瓶份碗个])[。！!]*$|^i (?:ate|drank) half[!.]*$/i.test(q) && validAmount(served)) consumed = served / 2;
+  if (/^(?:我)?(?:刚才|其实)?(?:只|就)?(?:吃了|喝了)(?:一半|半[杯瓶份碗个])[。！!]*$|^i (?:only )?(?:ate|drank) half(?: (?:of )?(?:it|the (?:cup|meal)))?[!.]*$/i.test(q)) {
+    if (served == null) return { ...item, consumed: null, servingFraction: 0.5 };
+    consumed = served / 2;
+  }
   if (measured) {
     consumed = Number(measured[1]);
     if (measured[2]) served = consumed + Number(measured[2]);
   }
   if (leftoverOnly && validAmount(served)) consumed = served - Number(leftoverOnly[1]);
-  if (!validAmount(consumed) || (served != null && (!validAmount(served) || item.kind !== 'supplement' && consumed > served))) return null;
-  return { ...item, served, consumed, nutritionBasis: item.nutritionBasis ?? item.served };
+  if (!validAmount(consumed) || (served != null && (!validAmount(served) ||
+      !['water', 'supplement'].includes(item.kind) && consumed > served))) return null;
+  return { ...item, served: item.kind === 'water' ? consumed : served,
+    consumed, servingFraction: null, nutritionBasis: item.nutritionBasis ?? item.served };
 }

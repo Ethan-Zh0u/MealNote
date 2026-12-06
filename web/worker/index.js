@@ -286,7 +286,9 @@ export default {
         }
         try {
           await spendBudget(env, dailyLimit);
-          const result = await ai.estimate({ kind, note, photos, source, lang: isZh(request) ? 'zh' : 'en' });
+          const result = await ai.estimate({
+            kind, note, photos, source, lang: isZh(request) ? 'zh' : 'en', spend: () => spendBudget(env, dailyLimit),
+          });
           return jsonResponse(Array.isArray(result) ? { items: result } : result);
         } catch (error) {
           if (error.status === 429) {
@@ -301,9 +303,9 @@ export default {
           return jsonResponse({ error: msg(request, 'Ask AI is not configured on this server.', '服务器尚未配置 Ask AI。') }, 503);
         }
         const body = await readJsonBody(request);
-        const { question, facts, history = [], skill } = body ?? {};
+        const { question, facts, history = [], skill, scope = 'meal' } = body ?? {};
         if (
-          typeof question !== 'string' || !question.trim() || question.length > 600 ||
+          !['meal', 'day'].includes(scope) || typeof question !== 'string' || !question.trim() || question.length > 600 ||
           !Array.isArray(facts) || facts.length > 25 ||
           facts.some(fact => !fact || typeof fact.id !== 'string' || fact.id.length > 100 || typeof fact.text !== 'string' || fact.text.length > 950) ||
           !Array.isArray(history) || history.length > 4 ||
@@ -313,24 +315,10 @@ export default {
           return jsonResponse({ error: msg(request, 'Check the question and selected meal.', '请检查问题和所选餐食。') }, 400);
         }
         try {
-          const { count } = await getDailyUsage(env);
-          if (count >= dailyLimit) {
-            const err = new Error('limit');
-            err.status = 429;
-            throw err;
-          }
-          const spent = [];
           const result = await ai.ask({
-            question,
-            facts,
-            history,
-            skill,
-            lang: isZh(request) ? 'zh' : 'en',
-            spend: () => { spent.push(1); },
+            question, facts, history, skill, scope, lang: isZh(request) ? 'zh' : 'en',
+            spend: () => spendBudget(env, dailyLimit),
           });
-          for (let i = 0; i < spent.length; i++) {
-            await spendBudget(env, dailyLimit);
-          }
           return jsonResponse(result);
         } catch (error) {
           if (error.status === 429) {

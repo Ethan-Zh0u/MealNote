@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
-import { getLang, useI18n } from './i18n.js';
+import { amountUnit, fields, intake, validAmount } from '../shared/nutrition.js';
+import { ChevronDown, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { getLang, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
 
 const decimalEn = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const decimalZh = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 export const number = value => value == null ? '—' : (getLang() === 'zh' ? decimalZh : decimalEn).format(value);
 export const positive = value => value == null || value === '' ? null : Number(value);
 export const time = value => new Date(value).toLocaleTimeString(getLang() === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' });
-export function Top({ title, back, action, backText }) {
+export function Top({ title, back, action, backText, backDisabled }) {
   const { tr } = useI18n();
   return <div className="screen-bar row">
-    <button className="text" type="button" onClick={back}><ChevronLeft size={19} />{backText ?? tr('Back', '返回')}</button>
+    <button className="text" type="button" onClick={back} disabled={backDisabled}><ChevronLeft size={19} />{backText ?? tr('Back', '返回')}</button>
     <h2>{title}</h2>
     <span>{action}</span>
   </div>;
@@ -19,6 +20,23 @@ export function Amount({ label, value, onChange, max = 100000, ...props }) {
   return <label>{label}<input type="number" inputMode="decimal" min="0" max={max} step="any" value={value ?? ''} onChange={event => onChange(event.target.value)} {...props} /></label>;
 }
 export function Meta({ children }) { return <p className="muted">{children}</p>; }
+
+export function SupplementAmounts({ item }) {
+  const { lang, tr } = useI18n();
+  const values = intake(item);
+  const details = fields.filter(([key]) => key !== 'kcal' && values[key] != null)
+    .map(([key]) => `${nutrientLabel(key, lang)} ${number(values[key])} ${nutrientUnit(key, lang)}`);
+  if (validAmount(item.consumed) && item.gramsPerUnit > 0) {
+    details.unshift(tr(`Consumed weight ${number(item.consumed * item.gramsPerUnit)} g`, `食用重量 ${number(item.consumed * item.gramsPerUnit)} g`));
+  }
+  if (fields.every(([key]) => values[key] == null)) {
+    const hasLabel = item.label?.basis === 'g' && Object.values(item.label.values ?? {}).some(validAmount);
+    details.push(hasLabel
+      ? tr(`Enter grams per ${amountUnit(item)} to calculate nutrition from the label.`, `填入每${amountUnit(item)}的克重后，就能按标签换算营养。`)
+      : tr('Nutrition unknown', '营养数据未知'));
+  }
+  return details.length > 0 && <Meta>{details.join(' · ')}</Meta>;
+}
 
 const calm = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -62,4 +80,46 @@ export function PortionRuler({ served, original, consumed, unit }) {
       {original != null && original !== served && <span><i className="key original" />{tr('Original estimate', '原始估算')} <b>{number(original)} {unit}</b></span>}
     </div>
   </div>;
+}
+
+export function portionText(item, lang = getLang()) {
+  if (item.consumed != null) return `${number(item.consumed)} ${amountUnit(item)}`;
+  if (item.servingFraction == null) return lang === 'zh' ? '份量未知' : 'Portion unknown';
+  const drink = item.kind === 'drink';
+  if (item.servingFraction === 0.5) return lang === 'zh' ? drink ? '半杯' : '半份' : drink ? 'Half a drink' : 'Half a serving';
+  const unit = lang === 'zh' ? drink ? '杯' : '份' : drink ? 'drink' : 'serving';
+  return `${number(item.servingFraction)} ${unit}`;
+}
+
+export function Disclosure({ title, defaultOpen = false, className = '', children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return <div className={className ? `disclosure ${className}` : 'disclosure'} data-open={open}>
+    <button type="button" className="disclosure-toggle" aria-expanded={open} onClick={() => setOpen(current => !current)}>
+      <span>{title}</span>
+      <ChevronDown size={18} className="disclosure-chevron" aria-hidden="true" />
+    </button>
+    {open && <div className="disclosure-panel">{children}</div>}
+  </div>;
+}
+
+export function AskEntry({ onClick, children, capabilities = [], compact = false, disabled }) {
+  return <button type="button" className={compact ? 'ask-action is-compact' : 'ask-action'} onClick={onClick} disabled={disabled}>
+    <span className="ask-orb" aria-hidden="true"><Sparkles size={compact ? 18 : 21} strokeWidth={2.15} /></span>
+    <span className="ask-body">
+      <span className="ask-title-row">
+        <span className="ask-title">Ask AI</span>
+      </span>
+      {children && <small className="ask-summary">{children}</small>}
+      {capabilities.length > 0 && <span className="ask-caps">
+        {capabilities.map(cap => <span key={cap} className="ask-cap"><i aria-hidden="true" />{cap}</span>)}
+      </span>}
+    </span>
+    <span className="ask-arrow" aria-hidden="true"><ChevronRight size={18} /></span>
+  </button>;
+}
+
+export function Sources({ links }) {
+  if (!links?.length) return null;
+  return <div className="sources">{links.filter(link => /^https?:\/\//.test(link.url)).map(link =>
+    <a key={link.url} target="_blank" rel="noreferrer" href={link.url}>{link.title}</a>)}</div>;
 }

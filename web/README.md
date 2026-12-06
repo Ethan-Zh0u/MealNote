@@ -29,34 +29,40 @@ Android (Chrome or Edge):
 1. Open https://fittwin-journal.fittwin-mealnote.workers.dev in Chrome or Edge (with a VPN or proxy enabled if needed) and wait until the page renders.
 2. Open the browser menu (the three-dot button in the top-right corner).
 3. Select Install app or Add to Home screen and confirm.
-4. Once signed in, you can also open the top-right menu button, go to Connection & usage, and select Install web app.
+4. Once signed in, you can also scroll to the bottom of the home screen, open **Connection & usage**, and select **Install web app**.
 
 Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require an internet connection (and a VPN or proxy where `*.workers.dev` is blocked).
 
 ## Main features
 
-### Food and drink capture
+### Log food or a drink
 
-Use Snap food or Snap drink at the bottom of the screen to take one photo, capture two angles (overhead and side), or scan a nutrition label. You can crop or rotate photos before sending them for estimation. If you prefer manual logging, open Manual to pick from the built-in food and drink presets, search by English or Chinese name, or type your own entry. A single meal can hold several foods and drinks.
+Tap **Food** or **Drinks** below the calendar. Choose **Take photo** to use the full-screen camera or pick a picture from your library. For a meal, choose **Single** or **Two angles**. Take the second shot from the side, keeping the same plate in view.
 
-### Portion review and Ask AI
+Review the photo, crop or rotate it if needed, then tap **Identify food** or **Identify drink** to send it to DeepSeek. If the app finds several items, check the ones you had. Tap **Save to journal** when the preview looks right.
 
-After an estimate comes back, check what you ate and adjust the portion before saving. From any saved meal or estimate preview, open Ask AI to check recorded nutrients, ask follow-up questions about that meal, or type a portion update such as "I ate 150 g" to preview the new numbers before saving. You can also run built-in or custom JSON skills from the meal breakdown.
+Use **Scan label** for a package or cup sticker. For a printed nutrition table, you can read it on your device and confirm the units before applying the values. You can also use the food and drink lists to enter items by hand. **Food** includes an option to upload an order screenshot.
 
-### Water, pending drinks, and supplements
+### Ask AI
 
-Open the water card to add preset or custom water amounts, undo the latest water entry, view daily history, set a goal based on body weight, or estimate bottle volume from a photo.
+Open **Ask AI** from the screen you're using. You can ask a question or describe a change in your own words.
 
-When you start a drink and do not know yet how much you will finish, choose "Just started, ask in 20 min." It moves to Pending drinks so it does not skew your daily totals until you confirm the amount. Protein powder, creatine, and energy gel shortcuts at the top support serving units, package labels, and saved presets.
+- In a preview, say "I ate half the rice." Check the new amount, apply it to the preview, then save the meal. In a saved entry, confirming the change updates that entry.
+- In **Drinks**, try "Save a large Luckin Americano as a shortcut." Check the drink and tap **Save shortcut**. Each tap on that shortcut in **Drinks** or **Water** logs one full drink for the selected day.
+- In **Today's advice**, try "What if I lift tonight?" Then ask what to have for dinner or how to plan tomorrow's meals. You can describe food you forgot to log as part of the discussion. To add it to the journal, ask to log it and confirm the preview.
 
-## Daily nutrition summary and tips
+Ask AI uses the selected date, device time, recorded portions and nutrient totals, and up to four recent exchanges. For a single meal, the other entries form a separate subtotal. Meal planning and questions that weigh training, timing and intake use DeepSeek's thinking mode. Checking a portion or logging against a saved shortcut uses the amounts already in the journal.
 
-The home screen shows your recorded calories and a bar breakdown for protein, carbs, fat, sugar, fiber, sodium, and caffeine. If an entry has unknown nutrition fields, the summary marks it as partial instead of filling in guesses.
+Ask for a brand's label or current sports nutrition guidance to search the web. A new branded entry or shortcut can also use published label details. Only the public product name or research topic goes to DeepSeek Search. Open the links under the answer or preview to check its sources. For a product with several versions, confirm the flavor or product line before using the label values. Meal breakdown also lets you run built-in or imported JSON skills on selected meal details.
 
-Open Details & tips to see the full nutrient list, caffeine sources, and daily suggestions based on what you logged so far. You can also send that day's recorded totals to AI for a practical next-meal idea.
+### Water and training supplements
 
-## Planning with What If
+Open **Water** to add a glass or bottle, undo the latest water entry, set a goal or estimate bottle volume from a photo. If you're still drinking, you can confirm the amount later. Pending drinks enter the daily totals when you confirm them. Servers with Web Push enabled can also send a reminder after 20 minutes.
 
-Open What If from the top bar, from a saved meal, or from an estimate preview before saving. It places your current day's totals (column A) side by side with a hypothetical change (column B) and shows the difference across calories, protein, sugar, caffeine, and fluid.
+Under **Drinks**, choose **Protein powder**, **Creatine** or **Energy gel**. You can log a serving count, enter a recipe from the package, or reuse a saved recipe.
 
-You can test skipping an item, eating half or double a portion, entering a custom percentage, or adding a recent meal or pending drink. Nothing in What If modifies your saved journal, so you can try different options before deciding what to eat or drink next.
+### Daily nutrition and account
+
+The home chart shows protein, carbs, fat and fiber. Open **Daily nutrition** for the full chart and tap the caffeine bar to see its sources. A dash means the value is unknown. An asterisk marks a subtotal that covers only some items.
+
+To sign out, scroll to the bottom of the home screen and choose **Sign out** beside your account name (or open **Connection & usage**).

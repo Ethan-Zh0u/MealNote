@@ -69,7 +69,7 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     }
     try {
       spend();
-      const result = await estimate({ kind, note, photos, source, lang: isZh(req) ? 'zh' : 'en' });
+      const result = await estimate({ kind, note, photos, source, spend, lang: isZh(req) ? 'zh' : 'en' });
       res.json(Array.isArray(result) ? { items: result } : result);
     } catch (error) {
       modelFailure(error, req, res);
@@ -77,8 +77,8 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.post('/api/ask', authenticate, async (req, res) => {
     if (!ask) return res.status(503).json({ error: msg(req, 'Ask AI is not configured on this server.', '服务器尚未配置 Ask AI。') });
-    const { question, facts, history = [], skill } = req.body ?? {};
-    if (typeof question !== 'string' || !question.trim() || question.length > 600 ||
+    const { question, facts, history = [], skill, scope = 'meal' } = req.body ?? {};
+    if (!['meal', 'day'].includes(scope) || typeof question !== 'string' || !question.trim() || question.length > 600 ||
         !Array.isArray(facts) || facts.length > 25 ||
         facts.some(fact => !fact || typeof fact.id !== 'string' || fact.id.length > 100 ||
           typeof fact.text !== 'string' || fact.text.length > 950) ||
@@ -89,7 +89,7 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
       return res.status(400).json({ error: msg(req, 'Check the question and selected meal.', '请检查问题和所选餐食。') });
     }
     try {
-      res.json(await ask({ question, facts, history, skill, spend, lang: isZh(req) ? 'zh' : 'en' }));
+      res.json(await ask({ question, facts, history, skill, scope, spend, lang: isZh(req) ? 'zh' : 'en' }));
     } catch (error) {
       modelFailure(error, req, res);
     }
