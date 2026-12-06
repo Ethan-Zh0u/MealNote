@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Camera, ChevronRight, CircleEllipsis, Coffee, Droplet, PencilLine, Plus, Utensils } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, Camera, ChevronRight, CircleEllipsis, Coffee, Droplet, PencilLine, Plus, Utensils } from 'lucide-react';
 import { api, notificationSubscription } from './api.js';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
 import { deleteRecord, getLocal, localDay, recordsFor, saveRecord, setLocal } from './local.js';
@@ -8,14 +8,17 @@ import { dailyAdvice, references as graphScales } from '../shared/advice.js';
 import { Conversation } from './Conversation.jsx';
 import { RecordEditor } from './RecordEditor.jsx';
 import { builtInSkills, DrinkTag, PendingDrink, Skills, Supplement, supplementNames, WaterLog, WhatIf } from './JournalTools.jsx';
-import { Amount, Meta, number, time, Top } from './ui.jsx';
+import { Amount, Meta, number, PortionRuler, time, Top, useCalibrated } from './ui.jsx';
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
 const cardMetrics = ['protein', 'carbs', 'fat', 'sugar', 'fiber', 'sodium', 'caffeine'];
+const dayLabel = (day, lang) => new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  .format(new Date(day + 'T12:00:00'));
 
 function Week({ day, entries, select }) {
   const { lang, tr } = useI18n();
+  const today = localDay();
   const start = new Date(day + 'T12:00:00');
   start.setDate(start.getDate() - start.getDay());
   const weekdays = lang === 'zh' ? ['日', '一', '二', '三', '四', '五', '六'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -24,7 +27,7 @@ function Week({ day, entries, select }) {
       const date = new Date(start);
       date.setDate(start.getDate() + i);
       const key = localDay(date);
-      return <button key={key} aria-label={key} aria-pressed={day === key} disabled={key > localDay()} onClick={() => select(key)}>
+      return <button key={key} aria-label={key} aria-pressed={day === key} aria-current={key === today ? 'date' : undefined} disabled={key > today} onClick={() => select(key)}>
         <span>{label}</span><strong>{date.getDate()}</strong><span className={entries.some(record => record.day === key && !record.pending) ? 'record-mark filled' : 'record-mark'} />
       </button>;
     })}
@@ -37,11 +40,17 @@ function Daily({ rows, showAdvice, showCaffeine, openWater, goal, weight }) {
   const hasPartial = cardMetrics.some(key => summary[key].known < summary[key].total);
   const foodCount = rows.filter(record => ['food', 'both', 'supplement'].includes(record.kind)).length;
   const drinkCount = rows.filter(record => record.kind === 'drink').length;
+  const kcal = useCalibrated(summary.kcal.total ? summary.kcal.value : null);
   return <>
     <section className="energy">
       <Meta>{tr('Recorded energy', '已记录热量')}</Meta>
-      <div className="row"><div><strong>{summary.kcal.total ? number(summary.kcal.value) : '—'}</strong> {nutrientUnit('kcal', lang)}</div>
-        <Meta>{tr(`${foodCount} food · ${drinkCount} drink`, `${foodCount} 笔食物 · ${drinkCount} 笔饮品`)}</Meta></div>
+      <div className="energy-figure"><strong className={kcal == null ? 'is-empty' : undefined}>{number(kcal)}</strong><span>{nutrientUnit('kcal', lang)}</span></div>
+      <svg className="energy-stroke" viewBox="0 0 120 8" preserveAspectRatio="none" aria-hidden="true">
+        <path pathLength="1" d="M2 5.5C24 1.5 44 6.5 66 4S104 1.8 118 3.6" />
+      </svg>
+      <div className="energy-meta">
+        <span>{tr(`${foodCount} food · ${drinkCount} drink`, `${foodCount} 笔食物 · ${drinkCount} 笔饮品`)}</span>
+      </div>
     </section>
     <section className="nutrition-card">
       <div className="row"><h3>{tr('Daily nutrition', '每日营养摄入')} {hasPartial && <small>{tr('· partial', '· 含未录项')}</small>}</h3>
@@ -54,7 +63,7 @@ function Daily({ rows, showAdvice, showCaffeine, openWater, goal, weight }) {
         return key === 'caffeine' ? <button key={key} className="bar" onClick={showCaffeine} aria-label={tr('View caffeine log', '查看咖啡因记录')}>{body}</button> :
           <div key={key} className="bar">{body}</div>;
       })}</div>
-      {summary.creatine.known > 0 && <div className="row"><span>{nutrientLabel('creatine', lang)}</span><span>{number(summary.creatine.value)} g</span></div>}
+      {summary.creatine.known > 0 && <div className="row creatine-row"><span>{nutrientLabel('creatine', lang)}</span><span>{number(summary.creatine.value)} g</span></div>}
       <p className="daily-tip">{tr('Today', '今日建议')} · {dailyAdvice(summary, weight, goal, lang)[0]}</p>
     </section>
     <section className="water-card">
@@ -123,7 +132,7 @@ function Details({ record, close, edit, ask, compare, remove, skills, quickTag }
   const [text, setText] = useState('');
   const photo = record.photos?.[0]?.data ?? record.photo;
   const total = summarize([record]);
-  return <section className="screen">
+  return <section className="screen conversation">
     <Top title={tr('Meal details', '餐食详情')} back={close}
       action={<button className="icon" aria-label={tr('Meal options', '餐食选项')} aria-expanded={menu} onClick={() => setMenu(!menu)}><CircleEllipsis /></button>} />
     {menu && <div className="stack menu">
@@ -133,13 +142,18 @@ function Details({ record, close, edit, ask, compare, remove, skills, quickTag }
       {record.kind === 'drink' && <button onClick={quickTag}>{tr('Save as drink preset', '存为常用饮品')}</button>}
       <button className="text" onClick={remove}>{tr('Delete this entry', '删除这笔记录')}</button>
     </div>}
-    <h3>{record.name}</h3>
-    <Meta>{record.day} {time(record.created)}</Meta>
+    <header className="detail-head">
+      <h2 className="detail-name">{record.name}</h2>
+      <Meta>{record.day} {time(record.created)}</Meta>
+    </header>
     {photo && <img className="meal-preview" src={photo} alt={record.name} />}
-    <div className="row"><span>{tr('Recorded energy', '已记录热量')}</span><span>{total.kcal.total ? number(total.kcal.value) : '—'} {nutrientUnit('kcal', lang)}</span></div>
+    <div className="detail-energy">
+      <Meta>{tr('Recorded energy', '已记录热量')}</Meta>
+      <div className="energy-figure"><strong className={total.kcal.total ? undefined : 'is-empty'}>{total.kcal.total ? number(total.kcal.value) : '—'}</strong><span>{nutrientUnit('kcal', lang)}</span></div>
+    </div>
     {recordItems(record).map(item => <div className="record-edit-row stack" key={item.id}>
-      <div className="row"><span>{item.name}</span><span>{number(item.consumed)} {amountUnit(item)}</span></div>
-      {item.served > 0 && item.consumed != null && <progress max={item.served} value={item.consumed} aria-label={tr(`Consumed ${number(item.consumed)} ${amountUnit(item)}`, `实际食用量 ${number(item.consumed)} ${amountUnit(item)}`)} />}
+      <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{number(item.consumed)} {amountUnit(item)}</span>}</div>
+      <PortionRuler served={item.served} original={item.original?.served ?? null} consumed={item.consumed} unit={amountUnit(item)} />
       {item.label && <Meta>{tr(`Nutrition label · per 100 ${item.label.basis}`, `包装标签 · 每 100 ${item.label.basis}`)}</Meta>}
     </div>)}
     {record.note && <p className="note">{record.note}</p>}
@@ -291,52 +305,57 @@ export function Journal({ account, signOut, offline }) {
   return <main className="journal">
     <div hidden={pages.length > 0}>
       <header>
-        <div className="row brand"><strong>FitTwin</strong><div className="row">
+        <div className="row brand"><strong className="wordmark">FitTwin</strong><div className="row brand-actions">
           <button className="text" type="button" onClick={toggleLang} aria-label={tr('Switch to Chinese', '切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
-          <button className="text" onClick={() => push({ type: 'whatif' })}><ArrowLeftRight size={17} /> What If</button>
-          <button className="icon" aria-expanded={menu === 'settings'} aria-label={tr('More settings', '更多设置')} onClick={() => setMenu(menu === 'settings' ? null : 'settings')}><CircleEllipsis size={23} /></button>
+          <button className="text" onClick={() => push({ type: 'whatif' })}><ArrowLeftRight size={16} /> What If</button>
+          <button className="icon" aria-expanded={menu === 'settings'} aria-label={tr('More settings', '更多设置')} onClick={() => setMenu(menu === 'settings' ? null : 'settings')}><CircleEllipsis size={22} /></button>
         </div></div>
         {menu === 'settings' && <nav className="menu stack" aria-label={tr('More settings', '更多设置')}>
           <button onClick={() => push({ type: 'skills' })}>{tr('Skill library', '技能库')}</button>
           <button onClick={() => push({ type: 'settings' })}>{tr('Connection & usage', '连接与用量')}</button>
           <button onClick={() => push({ type: 'guide' })}>{tr('How to capture photos', '如何拍照识别')}</button>
         </nav>}
-        <div className="row day-title"><h1><Utensils size={23} />{tr('Food Journal', '饮食日志')}</h1>
-          <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></div>
+        <div className="row day-title"><h1><Utensils size={22} />{tr('Food Journal', '饮食日志')}</h1>
+          <label className="date-chip"><span>{dayLabel(day, lang)}</span><CalendarDays size={16} />
+            <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></label></div>
         <Week day={day} entries={records} select={selectDate} />
         {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
         <div className="quick-tags">
-          <button className="text" onClick={() => push({ type: 'tag' })}><Plus size={18} />{tr('Drink preset', '饮品标签')}</button>
+          <button className="text" onClick={() => push({ type: 'tag' })}><Plus size={17} />{tr('Drink preset', '饮品标签')}</button>
           {Object.entries(supplementNames).map(([kind, names]) => <button key={kind} onClick={() => push({ type: 'sports', kind })}>{names[lang][0]}</button>)}
         </div>
       </header>
-      {notice && <p role="status" className="feedback">{notice}</p>}
-      {rows.some(record => record.pending) && <section className="pending-strip">
-        <h3>{tr('Pending drinks', '待确认饮品')}</h3>
-        {rows.filter(record => record.pending).map(record => <button className="row" key={record.id} onClick={() => showRecord(record)}><span>{record.name}</span><ChevronRight size={18} /></button>)}
-      </section>}
-      {draft && <button className="text" onClick={() => {
-        const { data, ...entry } = draft;
-        selectDate(entry.day); editor(entry.path, entry.kind, { ...entry, draft: data });
-      }}><Camera size={17} />{draft.data.stage === 'result' ? tr('Resume unsaved estimate', '继续未保存的估算') : tr('Resume draft capture', '继续上次拍摄')}</button>}
-      <Daily rows={rows.filter(record => !record.pending)} showAdvice={() => push({ type: 'advice' })}
-        showCaffeine={() => push({ type: 'advice', caffeineOnly: true })} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
-      <section className="timeline">
-        <div className="row"><h2>{day === localDay() ? tr("Today's entries", '今天的记录') : tr('Entries', '当天记录')}</h2><small>{tr(`${rows.filter(record => !record.pending).length}`, `${rows.filter(record => !record.pending).length} 笔`)}</small></div>
-        {!rows.some(record => !record.pending) && <p className="muted empty">{tr('Snap a photo or tap Manual to log a meal.', '拍一张照片，或点「手记」输入。')}</p>}
-        {rows.filter(record => !record.pending).map(record => {
-          const photo = record.photos?.[0]?.data ?? record.photo;
-          const total = summarize([record]);
-          return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
-            <time>{time(record.created)}</time>
-            {photo ? <img src={photo} alt="" /> : record.kind === 'water' ? <Droplet /> : record.kind === 'drink' ? <Coffee /> : <Utensils />}
-            <span>{record.name}<small>{record.kind === 'drink' || record.kind === 'water'
-              ? `${number(total.fluid.value)} mL` : recordItems(record).length > 1 ? tr(`${recordItems(record).length} items`, `${recordItems(record).length} 项`) : recordItems(record)[0].source === 'estimate' ? tr('Photo estimate', '拍照估算') : tr('Manual', '手记')}</small></span>
-            <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.total ? number(total.kcal.value) : '—'} ${nutrientUnit('kcal', lang)}`}</span>
-            <ChevronRight size={16} />
-          </button>;
-        })}
-      </section>
+      <div className="day-view" key={day}>
+        {notice && <p role="status" className="feedback">{notice}</p>}
+        {rows.some(record => record.pending) && <section className="pending-strip">
+          <h3>{tr('Pending drinks', '待确认饮品')}</h3>
+          {rows.filter(record => record.pending).map(record => <button className="row" key={record.id} onClick={() => showRecord(record)}><span>{record.name}</span><ChevronRight size={18} /></button>)}
+        </section>}
+        {draft && <button className="text" onClick={() => {
+          const { data, ...entry } = draft;
+          selectDate(entry.day); editor(entry.path, entry.kind, { ...entry, draft: data });
+        }}><Camera size={17} />{draft.data.stage === 'result' ? tr('Resume unsaved estimate', '继续未保存的估算') : tr('Resume draft capture', '继续上次拍摄')}</button>}
+        <Daily rows={rows.filter(record => !record.pending)} showAdvice={() => push({ type: 'advice' })}
+          showCaffeine={() => push({ type: 'advice', caffeineOnly: true })} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
+        <section className="timeline">
+          <div className="row timeline-head"><h2>{day === localDay() ? tr("Today's entries", '今天的记录') : tr('Entries', '当天记录')}</h2><small>{tr(`${rows.filter(record => !record.pending).length}`, `${rows.filter(record => !record.pending).length} 笔`)}</small></div>
+          <div className="timeline-list">
+            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Snap a photo or tap Manual to log a meal.', '拍一张照片，或点「手记」输入。')}</p></div>}
+            {rows.filter(record => !record.pending).map(record => {
+              const photo = record.photos?.[0]?.data ?? record.photo;
+              const total = summarize([record]);
+              return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
+                <time>{time(record.created)}</time>
+                <span className="entry-mark">{photo ? <img src={photo} alt="" /> : record.kind === 'water' ? <Droplet /> : record.kind === 'drink' ? <Coffee /> : <Utensils />}</span>
+                <span className="entry-text">{record.name}<small>{record.kind === 'drink' || record.kind === 'water'
+                  ? `${number(total.fluid.value)} mL` : recordItems(record).length > 1 ? tr(`${recordItems(record).length} items`, `${recordItems(record).length} 项`) : recordItems(record)[0].source === 'estimate' ? tr('Photo estimate', '拍照估算') : tr('Manual', '手记')}</small></span>
+                <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.total ? number(total.kcal.value) : '—'} ${nutrientUnit('kcal', lang)}`}</span>
+                <ChevronRight size={16} />
+              </button>;
+            })}
+          </div>
+        </section>
+      </div>
       <div className="dock">
         {day !== localDay() && <Meta>{tr(`Logging to ${day}`, `补记到 ${day}`)}</Meta>}
         <div className="water-shortcuts">
@@ -352,7 +371,7 @@ export function Journal({ account, signOut, offline }) {
           <button onClick={() => editor('evidence', 'both')}>{tr('Library, order, or text', '相册、订单或文字')}</button>
         </nav>}
         <nav className="dock-actions" aria-label={tr('Add entry', '新增记录')}>
-          <button onClick={() => editor('capture', 'food')}><Utensils size={20} />{tr('Snap food', '拍食物')}</button>
+          <button className="dock-snap" onClick={() => editor('capture', 'food')}><Camera size={20} />{tr('Snap food', '拍食物')}</button>
           <button onClick={() => editor('capture', 'drink')}><Coffee size={20} />{tr('Snap drink', '拍饮品')}</button>
           <button className="dock-manual" aria-expanded={menu === 'entry'} onClick={() => setMenu(menu === 'entry' ? null : 'entry')}><PencilLine size={18} />{tr('Manual', '手记')}</button>
         </nav>

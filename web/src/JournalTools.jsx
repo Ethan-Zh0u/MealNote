@@ -69,7 +69,7 @@ export function WhatIf({ records, recent = [], day, preview, selected, back }) {
         const unit = nutrientUnit(key, lang);
         return <tr key={key}><th>{label}<small>{unit}</small></th>
           <td>{number(current.value)}{current.known < current.total && <small>{tr('partial', '含未录项')}</small>}</td>
-          <td>{usable ? number(value) : '—'}</td><td>{usable ? (delta > 0 ? '+' : '') + number(delta) : '—'}</td></tr>;
+          <td>{usable ? number(value) : '—'}</td><td className={usable && delta > 0 ? 'up' : usable && delta < 0 ? 'down' : undefined}>{usable ? (delta > 0 ? '+' : '') + number(delta) : '—'}</td></tr>;
       })}</tbody>
     </table>
     <Meta>{tr('What-if results are for comparison only and are not saved.', '假设结果只用于对比。')}</Meta>
