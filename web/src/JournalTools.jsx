@@ -179,7 +179,7 @@ export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdi
     </div>
     {latestWater && onUndo && <div className="row">
       <Meta>{tr(`Latest water: ${number(summarize([latestWater]).fluid.value)} mL`, `最近白水：${number(summarize([latestWater]).fluid.value)} mL`)}</Meta>
-      <button className="text" disabled={busy} onClick={() => perform(() => onUndo(latestWater))}>{tr('Undo', '撤销')}</button>
+      <button className="text" disabled={busy} onClick={() => perform(async () => { setPour(null); await onUndo(latestWater); })}>{tr('Undo', '撤销')}</button>
     </div>}
     {mode === 'goal' && <div className="sheet stack">
       <Amount label={tr('Body weight (kg)', '体重 (kg)')} value={weight} onChange={setWeight} max={500} />
