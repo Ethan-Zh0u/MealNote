@@ -35,7 +35,10 @@ export function localDay(date = new Date()) {
 }
 
 export async function jpeg(file) {
-  if (!file.type.startsWith('image/') || file.size > 25 * 1024 * 1024) throw new Error('请使用 25 MB 以内的照片。');
+  const zh = typeof localStorage !== 'undefined' && localStorage.getItem('fittwin-journal-lang') === 'zh';
+  if (!file.type.startsWith('image/') || file.size > 25 * 1024 * 1024) {
+    throw new Error(zh ? '请使用 25 MB 以内的照片。' : 'Use an image smaller than 25 MB.');
+  }
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();

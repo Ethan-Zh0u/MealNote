@@ -5,6 +5,7 @@ const scrypt = promisify(derive);
 const days = 30;
 const ttl = days * 24 * 60 * 60 * 1000;
 const cookieName = 'fittwin_journal';
+const msg = (req, en, zh) => (req.get('x-journal-lang') === 'zh' ? zh : en);
 
 async function hashPassword(password, salt = randomBytes(16).toString('hex')) {
   const result = await scrypt(password, salt, 64);
@@ -34,7 +35,7 @@ export function authRoutes(app, { accounts, sessionSecret, origin, invite }) {
   }
   function authenticate(req, res, next) {
     const session = readSession(req);
-    if (!session) return res.status(401).json({ error: '请登录餐记。' });
+    if (!session) return res.status(401).json({ error: msg(req, 'Sign in to continue.', '请登录餐记。') });
     req.username = session.user;
     req.expires = session.end;
     next();
@@ -51,7 +52,7 @@ export function authRoutes(app, { accounts, sessionSecret, origin, invite }) {
       attempts = 0;
       limitReset = Date.now() + 60_000;
     }
-    if (++attempts > 60) return res.status(429).json({ error: '登录请求太多，请一分钟后再试。' });
+    if (++attempts > 60) return res.status(429).json({ error: msg(req, 'Too many sign-in attempts. Try again in a minute.', '登录请求太多，请一分钟后再试。') });
     next();
   }
   function credentials(req, res, next) {
@@ -59,7 +60,7 @@ export function authRoutes(app, { accounts, sessionSecret, origin, invite }) {
     const password = req.body?.password;
     if (!/^[a-z0-9_-]{3,40}$/.test(username) || typeof password !== 'string' ||
         password.length < 8 || password.length > 128) {
-      return res.status(400).json({ error: '用户名用 3–40 位英文字母、数字、短横线或下划线，密码用 8–128 位字符。' });
+      return res.status(400).json({ error: msg(req, 'Username must be 3-40 letters, digits, hyphens, or underscores. Password must be 8-128 characters.', '用户名用 3–40 位英文字母、数字、短横线或下划线，密码用 8–128 位字符。') });
     }
     req.username = username;
     req.password = password;
@@ -69,17 +70,17 @@ export function authRoutes(app, { accounts, sessionSecret, origin, invite }) {
   app.get('/api/auth/config', (req, res) => res.json({ inviteRequired: Boolean(invite) }));
   app.post('/api/auth/register', limit, credentials, async (req, res) => {
     if (invite && (typeof req.body.invite !== 'string' || !equal(req.body.invite, invite))) {
-      return res.status(403).json({ error: '邀请码有误。' });
+      return res.status(403).json({ error: msg(req, 'Invalid invite code.', '邀请码有误。') });
     }
     if (!await accounts.add(req.username, await hashPassword(req.password))) {
-      return res.status(409).json({ error: '这个用户名已经注册。' });
+      return res.status(409).json({ error: msg(req, 'This username is already taken.', '这个用户名已经注册。') });
     }
     start(res, req.username);
   });
   app.post('/api/auth/login', limit, credentials, async (req, res) => {
     const stored = await accounts.hashFor(req.username);
     const actual = await hashPassword(req.password, stored?.split(':')[0] ?? '0'.repeat(32));
-    if (!stored || !equal(stored, actual)) return res.status(401).json({ error: '用户名或密码不正确。' });
+    if (!stored || !equal(stored, actual)) return res.status(401).json({ error: msg(req, 'Incorrect username or password.', '用户名或密码不正确。') });
     start(res, req.username);
   });
   app.post('/api/auth/logout', (req, res) => {

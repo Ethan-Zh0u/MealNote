@@ -21,8 +21,11 @@ export function quality(pixels, width, height, previous) {
     }
   }
   const score = curvature / Math.max(1, contrast);
-  const issue = dark > count * 0.78 ? '画面偏暗' : bright > count * 0.85 ? '画面偏亮'
-    : motion > count * 12 ? '请稳住手机' : edges < count / 100 || score < 0.22 ? '正在对焦' : '';
+  const zh = typeof localStorage !== 'undefined' && localStorage.getItem('fittwin-journal-lang') === 'zh';
+  const issue = dark > count * 0.78 ? (zh ? '画面偏暗' : 'Too dark')
+    : bright > count * 0.85 ? (zh ? '画面偏亮' : 'Too bright')
+    : motion > count * 12 ? (zh ? '请稳住手机' : 'Hold steady')
+    : edges < count / 100 || score < 0.22 ? (zh ? '正在对焦' : 'Focusing') : '';
   return { light, score, issue };
 }
 
@@ -42,9 +45,10 @@ export async function steadyShot(video, update, signal) {
   const context = thumb.getContext('2d', { willReadFrequently: true });
   const start = performance.now();
   let previous, best, bestScore = -Infinity, steadyAt = null;
+  const zh = typeof localStorage !== 'undefined' && localStorage.getItem('fittwin-journal-lang') === 'zh';
   while (performance.now() - start < 7000) {
     signal.throwIfAborted();
-    if (!video.videoWidth) throw new Error('相机尚未准备好。');
+    if (!video.videoWidth) throw new Error(zh ? '相机尚未准备好。' : 'Camera is not ready yet.');
     context.drawImage(video, 0, 0, width, height);
     const current = quality(context.getImageData(0, 0, width, height).data, width, height, previous);
     previous = current.light;
@@ -58,7 +62,7 @@ export async function steadyShot(video, update, signal) {
     } else {
       steadyAt = null;
     }
-    update(current.issue || '保持当前角度');
+    update(current.issue || (zh ? '保持当前角度' : 'Hold this angle'));
     await new Promise(resolve => setTimeout(resolve, 145));
   }
   signal.throwIfAborted();

@@ -203,16 +203,13 @@ try {
     New-Item -ItemType Directory -Force -Path $tmpDir, $tmpExtract, $newReleaseDir | Out-Null
 
     & git -c "safe.directory=$repoDirGit" -C $repoDir archive --format=zip -o $tmpZip "origin/$Branch" -- `
-        "PredictionEngine/formats/MealScan/web" `
-        "PredictionEngine/formats/MealScan/ios/FitTwinCaptureArt/grip.png" `
-        "PredictionEngine/formats/MealScan/ios/FitTwinCaptureArt/plate.png"
+        "PredictionEngine/formats/MealScan/web"
     if ($LASTEXITCODE -ne 0) { throw "git archive failed with exit code $LASTEXITCODE" }
 
     Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
 
     $extractedMealScan = Join-Path $tmpExtract "PredictionEngine\formats\MealScan"
     Move-Item -Path (Join-Path $extractedMealScan "web") -Destination (Join-Path $newReleaseDir "web")
-    Move-Item -Path (Join-Path $extractedMealScan "ios") -Destination (Join-Path $newReleaseDir "ios")
 
     $newWebDir = Join-Path $newReleaseDir "web"
     Push-Location $newWebDir

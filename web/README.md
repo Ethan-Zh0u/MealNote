@@ -1,6 +1,6 @@
 # FitTwin Food Journal for web
 
-The mobile web app follows the iPhone build 33 journal. FitTwin opens on the date picker, weekly record strip, drink and supplement shortcuts, daily totals, water log and timeline. The bottom dock contains water shortcuts, **拍食物**, **拍饮品** and the **手记** menu.
+The mobile web app defaults to English and includes an in-app switch for Chinese. FitTwin opens on the date picker, weekly record strip, drink and supplement shortcuts, daily totals, water log and timeline. The bottom dock contains water shortcuts, **Snap food**, **Snap drink** and the **Manual** menu.
 
 - **Food and drinks.** Take one photo, capture two angles or scan a nutrition label. Review, crop or rotate pictures before sending the selection for analysis. Use the food catalogue, drink tags or a custom entry to log manually. A meal can contain several items and drinks.
 - **Review and questions.** Confirm which items you had and how much, then save. Ask AI from the estimate or the saved meal. The app calculates simple facts locally, previews portion changes before saving, and keeps each meal's conversation on the device. For open questions, DeepSeek classifies, drafts and checks the response. The skill library accepts JSON skills and shows their input scope before running.
@@ -44,7 +44,7 @@ Point a named [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-s
 
 On iPhone, open the HTTPS link in Safari, select **Add to Home Screen** in the share menu and open FitTwin from the icon. In Chrome on Android, open the browser menu and select **Install app** or **Add to Home screen**.
 
-To enable drink notifications, run `npm.cmd run push:keys` once and copy the generated key pair into `.env`. Set `VAPID_SUBJECT` to a contact URI such as `mailto:you@example.com`. Allow notifications in the installed app. Use **刚开始喝，20 分钟后问我** to save a pending drink and schedule a push. Confirm or postpone it from **待确认饮品**. The server keeps pending delivery times and push subscriptions in `data/reminders.json` so a process restart can resume scheduled delivery. Drink names and nutrition values stay in the on-device journal.
+To enable drink notifications, run `npm.cmd run push:keys` once and copy the generated key pair into `.env`. Set `VAPID_SUBJECT` to a contact URI such as `mailto:you@example.com`. Allow notifications in the installed app. Use **Just started, ask in 20 min** to save a pending drink and schedule a push. Confirm or postpone it from **Pending drinks**. The server keeps pending delivery times and push subscriptions in `data/reminders.json` so a process restart can resume scheduled delivery. Drink names and nutrition values stay in the on-device journal.
 
 ## Verify
 

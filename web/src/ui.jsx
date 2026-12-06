@@ -1,14 +1,16 @@
 import React from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { getLang, useI18n } from './i18n.js';
 
-const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-export const number = value => value == null ? '—' : decimal.format(value);
+const decimalEn = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+const decimalZh = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+export const number = value => value == null ? '—' : (getLang() === 'zh' ? decimalZh : decimalEn).format(value);
 export const positive = value => value == null || value === '' ? null : Number(value);
-export const time = value => new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-export const typeNames = { food: '食物', drink: '饮品', water: '白水', supplement: '补剂', both: '餐食' };
-export function Top({ title, back, action, backText = '返回' }) {
+export const time = value => new Date(value).toLocaleTimeString(getLang() === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+export function Top({ title, back, action, backText }) {
+  const { tr } = useI18n();
   return <div className="screen-bar row">
-    <button className="text" type="button" onClick={back}><ChevronLeft size={19} />{backText}</button>
+    <button className="text" type="button" onClick={back}><ChevronLeft size={19} />{backText ?? tr('Back', '返回')}</button>
     <h2>{title}</h2>
     <span>{action}</span>
   </div>;

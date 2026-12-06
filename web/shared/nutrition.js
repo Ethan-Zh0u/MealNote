@@ -1,14 +1,14 @@
 export const nutrients = [
-  ['kcal', '热量', '千卡'],
-  ['protein', '蛋白质', 'g'],
-  ['carbs', '碳水', 'g'],
-  ['fat', '脂肪', 'g'],
-  ['sugar', '糖', 'g'],
-  ['fiber', '纤维', 'g'],
-  ['sodium', '钠', 'mg'],
-  ['caffeine', '咖啡因', 'mg'],
-  ['creatine', '肌酸', 'g'],
-  ['fluid', '饮品摄入', 'mL'],
+  ['kcal', 'Calories', 'kcal'],
+  ['protein', 'Protein', 'g'],
+  ['carbs', 'Carbs', 'g'],
+  ['fat', 'Fat', 'g'],
+  ['sugar', 'Sugar', 'g'],
+  ['fiber', 'Fiber', 'g'],
+  ['sodium', 'Sodium', 'mg'],
+  ['caffeine', 'Caffeine', 'mg'],
+  ['creatine', 'Creatine', 'g'],
+  ['fluid', 'Fluid', 'mL'],
 ];
 
 export const fields = nutrients.filter(([key]) => key !== 'fluid');

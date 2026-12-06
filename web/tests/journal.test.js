@@ -33,7 +33,7 @@ test('daily totals count confirmed portions and retain unknown nutrition', () =>
 });
 
 test('provider estimates preserve absent and invalid quantities', () => {
-  const [item] = cleanEstimate({ items: [{ name: '拿铁', served: 400, nutrition: { kcal: 160, sugar: -1 } }] });
+  const [item] = cleanEstimate({ items: [{ name: 'Latte', served: 400, nutrition: { kcal: 160, sugar: -1 } }] });
   assert.equal(item.served, 400);
   assert.equal(item.nutrition.kcal, 160);
   assert.equal(item.nutrition.sugar, null);
@@ -44,7 +44,7 @@ async function verifySession(t, accounts) {
   const pushed = [];
   const app = createJournal({
     accounts, sessionSecret: 'temporary-development-secret-for-tests',
-    invite: 'join-fittwin-test', estimate: async () => [{ name: '测试餐' }], aiLimit: 1,
+    invite: 'join-fittwin-test', estimate: async () => [{ name: 'Test meal' }], aiLimit: 1,
     sendPush: async (subscription, payload) => pushed.push({ subscription, payload }),
     reminderDelay: 5,
   });
@@ -80,7 +80,7 @@ async function verifySession(t, accounts) {
   assert.equal(remembered.username, username);
   assert.ok(remembered.expires > Date.now());
   assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
-  const estimate = { method: 'POST', cookie, body: { kind: 'food', note: '测试餐' } };
+  const estimate = { method: 'POST', cookie, body: { kind: 'food', note: 'Test meal' } };
   assert.equal((await request('/estimate', estimate)).status, 200);
   assert.equal((await request('/estimate', estimate)).status, 429);
   assert.equal((await request('/entries', { method: 'POST', cookie, body: { meal: 'sample' } })).status, 404);

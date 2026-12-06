@@ -1,9 +1,10 @@
-// USDA FNDDS foods and drink presets from the iPhone journal.
+// USDA FNDDS foods and drink presets.
 export const foods = [
   {
     "id": "56205008",
     "category": "Grains",
-    "name": "白米饭",
+    "name": "White rice",
+    "nameZh": "白米饭",
     "kind": "food",
     "served": 100,
     "portion": "measuring cup",
@@ -18,7 +19,8 @@ export const foods = [
   {
     "id": "56112000",
     "category": "Grains",
-    "name": "熟面条",
+    "name": "Cooked noodles",
+    "nameZh": "熟面条",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -33,7 +35,8 @@ export const foods = [
   {
     "id": "51300110",
     "category": "Grains",
-    "name": "全麦面包",
+    "name": "Whole-wheat bread",
+    "nameZh": "全麦面包",
     "kind": "food",
     "served": 100,
     "portion": "slice",
@@ -48,7 +51,8 @@ export const foods = [
   {
     "id": "31103010",
     "category": "Meat, eggs & dairy",
-    "name": "水煮蛋",
+    "name": "Boiled egg",
+    "nameZh": "水煮蛋",
     "kind": "food",
     "served": 100,
     "portion": "item",
@@ -63,7 +67,8 @@ export const foods = [
   {
     "id": "24123301",
     "category": "Meat, eggs & dairy",
-    "name": "烤鸡胸肉",
+    "name": "Grilled chicken breast",
+    "nameZh": "烤鸡胸肉",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -78,7 +83,8 @@ export const foods = [
   {
     "id": "11111000",
     "category": "Meat, eggs & dairy",
-    "name": "全脂牛奶",
+    "name": "Whole milk",
+    "nameZh": "全脂牛奶",
     "kind": "food",
     "served": 100,
     "portion": "measuring cup",
@@ -93,7 +99,8 @@ export const foods = [
   {
     "id": "63101000",
     "category": "Fruit & vegetables",
-    "name": "苹果",
+    "name": "Apple",
+    "nameZh": "苹果",
     "kind": "food",
     "served": 100,
     "portion": "medium apple",
@@ -108,7 +115,8 @@ export const foods = [
   {
     "id": "63107010",
     "category": "Fruit & vegetables",
-    "name": "香蕉",
+    "name": "Banana",
+    "nameZh": "香蕉",
     "kind": "food",
     "served": 100,
     "portion": "banana",
@@ -123,7 +131,8 @@ export const foods = [
   {
     "id": "63123000",
     "category": "Fruit & vegetables",
-    "name": "葡萄",
+    "name": "Grapes",
+    "nameZh": "葡萄",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -138,7 +147,8 @@ export const foods = [
   {
     "id": "63141010",
     "category": "Fruit & vegetables",
-    "name": "菠萝",
+    "name": "Pineapple",
+    "nameZh": "菠萝",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -153,7 +163,8 @@ export const foods = [
   {
     "id": "72201100",
     "category": "Fruit & vegetables",
-    "name": "生西兰花",
+    "name": "Raw broccoli",
+    "nameZh": "生西兰花",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -168,7 +179,8 @@ export const foods = [
   {
     "id": "74101000",
     "category": "Fruit & vegetables",
-    "name": "番茄",
+    "name": "Tomato",
+    "nameZh": "番茄",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -183,7 +195,8 @@ export const foods = [
   {
     "id": "42101000",
     "category": "Nuts",
-    "name": "生杏仁",
+    "name": "Raw almonds",
+    "nameZh": "生杏仁",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -198,7 +211,8 @@ export const foods = [
   {
     "id": "92101000",
     "category": "Drinks",
-    "name": "黑咖啡",
+    "name": "Black coffee",
+    "nameZh": "黑咖啡",
     "kind": "food",
     "served": 100,
     "portion": "measuring cup",
@@ -213,7 +227,8 @@ export const foods = [
   {
     "id": "92302000",
     "category": "Drinks",
-    "name": "红茶",
+    "name": "Black tea",
+    "nameZh": "红茶",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -228,7 +243,8 @@ export const foods = [
   {
     "id": "94000100",
     "category": "Drinks",
-    "name": "饮用水",
+    "name": "Drinking water",
+    "nameZh": "饮用水",
     "kind": "food",
     "served": 100,
     "portion": null,
@@ -246,7 +262,8 @@ export const drinks = [
   {
     "id": "builtin-americano",
     "category": "coffee",
-    "name": "美式咖啡",
+    "name": "Americano",
+    "nameZh": "美式咖啡",
     "kind": "drink",
     "served": 350.0,
     "shots": 2.0,
@@ -265,7 +282,8 @@ export const drinks = [
   {
     "id": "builtin-latte",
     "category": "coffee",
-    "name": "拿铁",
+    "name": "Latte",
+    "nameZh": "拿铁",
     "kind": "drink",
     "served": 350.0,
     "shots": 2.0,
@@ -284,7 +302,8 @@ export const drinks = [
   {
     "id": "builtin-flat-white",
     "category": "coffee",
-    "name": "澳白",
+    "name": "Flat white",
+    "nameZh": "澳白",
     "kind": "drink",
     "served": 240.0,
     "shots": 2.0,
@@ -303,7 +322,8 @@ export const drinks = [
   {
     "id": "builtin-cappuccino",
     "category": "coffee",
-    "name": "卡布奇诺",
+    "name": "Cappuccino",
+    "nameZh": "卡布奇诺",
     "kind": "drink",
     "served": 240.0,
     "shots": 2.0,
@@ -322,7 +342,8 @@ export const drinks = [
   {
     "id": "builtin-cold-brew",
     "category": "coffee",
-    "name": "冷萃咖啡",
+    "name": "Cold brew",
+    "nameZh": "冷萃咖啡",
     "kind": "drink",
     "served": 350.0,
     "shots": null,
@@ -341,7 +362,8 @@ export const drinks = [
   {
     "id": "builtin-espresso",
     "category": "coffee",
-    "name": "浓缩咖啡",
+    "name": "Espresso",
+    "nameZh": "浓缩咖啡",
     "kind": "drink",
     "served": 60.0,
     "shots": 1.0,
@@ -360,7 +382,8 @@ export const drinks = [
   {
     "id": "builtin-mocha",
     "category": "coffee",
-    "name": "摩卡",
+    "name": "Mocha",
+    "nameZh": "摩卡",
     "kind": "drink",
     "served": 350.0,
     "shots": 2.0,
@@ -379,7 +402,8 @@ export const drinks = [
   {
     "id": "builtin-milk-tea",
     "category": "milkTea",
-    "name": "奶茶",
+    "name": "Milk tea",
+    "nameZh": "奶茶",
     "kind": "drink",
     "served": 500.0,
     "shots": null,
@@ -398,7 +422,8 @@ export const drinks = [
   {
     "id": "builtin-boba-milk-tea",
     "category": "milkTea",
-    "name": "珍珠奶茶",
+    "name": "Boba milk tea",
+    "nameZh": "珍珠奶茶",
     "kind": "drink",
     "served": 500.0,
     "shots": null,
@@ -417,7 +442,8 @@ export const drinks = [
   {
     "id": "builtin-fruit-tea",
     "category": "milkTea",
-    "name": "水果茶",
+    "name": "Fruit tea",
+    "nameZh": "水果茶",
     "kind": "drink",
     "served": 500.0,
     "shots": null,
@@ -436,7 +462,8 @@ export const drinks = [
   {
     "id": "builtin-matcha-latte",
     "category": "milkTea",
-    "name": "抹茶拿铁",
+    "name": "Matcha latte",
+    "nameZh": "抹茶拿铁",
     "kind": "drink",
     "served": 350.0,
     "shots": null,
@@ -455,7 +482,8 @@ export const drinks = [
   {
     "id": "builtin-lemon-tea",
     "category": "milkTea",
-    "name": "柠檬茶",
+    "name": "Lemon tea",
+    "nameZh": "柠檬茶",
     "kind": "drink",
     "served": 500.0,
     "shots": null,
@@ -474,7 +502,8 @@ export const drinks = [
   {
     "id": "builtin-plain-tea",
     "category": "milkTea",
-    "name": "红茶 / 绿茶",
+    "name": "Black / green tea",
+    "nameZh": "红茶 / 绿茶",
     "kind": "drink",
     "served": 350.0,
     "shots": null,
@@ -493,7 +522,8 @@ export const drinks = [
   {
     "id": "builtin-sparkling-water",
     "category": "other",
-    "name": "气泡水",
+    "name": "Sparkling water",
+    "nameZh": "气泡水",
     "kind": "drink",
     "served": 350.0,
     "shots": null,
@@ -512,7 +542,8 @@ export const drinks = [
   {
     "id": "builtin-energy-drink",
     "category": "other",
-    "name": "能量饮料",
+    "name": "Energy drink",
+    "nameZh": "能量饮料",
     "kind": "drink",
     "served": 250.0,
     "shots": null,
@@ -531,7 +562,8 @@ export const drinks = [
   {
     "id": "builtin-sports-drink",
     "category": "other",
-    "name": "运动饮料",
+    "name": "Sports drink",
+    "nameZh": "运动饮料",
     "kind": "drink",
     "served": 500.0,
     "shots": null,
@@ -550,7 +582,8 @@ export const drinks = [
   {
     "id": "builtin-juice",
     "category": "other",
-    "name": "果汁",
+    "name": "Fruit juice",
+    "nameZh": "果汁",
     "kind": "drink",
     "served": 250.0,
     "shots": null,
@@ -569,7 +602,8 @@ export const drinks = [
   {
     "id": "builtin-cola",
     "category": "other",
-    "name": "可乐",
+    "name": "Cola",
+    "nameZh": "可乐",
     "kind": "drink",
     "served": 330.0,
     "shots": null,

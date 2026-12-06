@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "FitTwin 餐记",
+  "name": "FitTwin Food Journal",
   "short_name": "FitTwin",
-  "lang": "zh-Hans",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

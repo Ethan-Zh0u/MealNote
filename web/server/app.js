@@ -5,6 +5,8 @@ import { authRoutes } from './auth.js';
 
 const id = /^[a-f0-9-]{36}$/i;
 const day = /^\d{4}-\d{2}-\d{2}$/;
+const isZh = req => req.get('x-journal-lang') === 'zh';
+const msg = (req, en, zh) => (isZh(req) ? zh : en);
 
 function validPush(subscription) {
   if (!subscription || typeof subscription.endpoint !== 'string' || subscription.endpoint.length > 2048) return false;
@@ -35,7 +37,7 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     if (!['GET', 'HEAD'].includes(req.method)) {
       const target = origin || `http://${req.get('host')}`;
       if (req.get('origin') && req.get('origin') !== target) {
-        return res.status(403).json({ error: '请从餐记页面发起请求。' });
+        return res.status(403).json({ error: msg(req, 'Send requests from the journal page.', '请从餐记页面发起请求。') });
       }
     }
     next();
@@ -49,28 +51,32 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     if (aiBudget.count >= aiLimit) throw Object.assign(new Error('limit'), { status: 429 });
     aiBudget.count++;
   }
-  function modelFailure(error, res) {
-    if (error.status === 429) return res.status(429).json({ error: '今天的 AI 试用额度已用完，可以继续手记和查看记录。' });
-    return res.status(502).json({ error: 'AI 暂时没有返回可用结果，可以稍后重试。' });
+  function modelFailure(error, req, res) {
+    if (error.status === 429) {
+      return res.status(429).json({ error: msg(req, "Today's AI limit has been reached. You can still log manually and view entries.", '今天的 AI 试用额度已用完，可以继续手记和查看记录。') });
+    }
+    return res.status(502).json({ error: msg(req, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') });
   }
   app.post('/api/estimate', authenticate, async (req, res) => {
-    if (!estimate) return res.status(503).json({ error: '服务器尚未配置 DeepSeek。' });
+    if (!estimate) return res.status(503).json({ error: msg(req, 'DeepSeek is not configured on this server.', '服务器尚未配置 DeepSeek。') });
     const { kind, note = '', photo, photos = photo ? [photo] : [], source = 'camera' } = req.body ?? {};
     if (!['food', 'drink', 'both'].includes(kind) || typeof note !== 'string' || note.length > 2400 ||
         !['camera', 'label', 'photo', 'receipt', 'text'].includes(source) || !Array.isArray(photos) ||
         photos.length > 4 || photos.some(image => typeof image !== 'string' || image.length > 1_900_000 ||
           !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) ||
-        (!photos.length && !note.trim())) return res.status(400).json({ error: '请选照片，或描述食物与份量。' });
+        (!photos.length && !note.trim())) {
+      return res.status(400).json({ error: msg(req, 'Select a photo or describe the food and portion.', '请选照片，或描述食物与份量。') });
+    }
     try {
       spend();
-      const result = await estimate({ kind, note, photos, source });
+      const result = await estimate({ kind, note, photos, source, lang: isZh(req) ? 'zh' : 'en' });
       res.json(Array.isArray(result) ? { items: result } : result);
     } catch (error) {
-      modelFailure(error, res);
+      modelFailure(error, req, res);
     }
   });
   app.post('/api/ask', authenticate, async (req, res) => {
-    if (!ask) return res.status(503).json({ error: '服务器尚未配置 Ask AI。' });
+    if (!ask) return res.status(503).json({ error: msg(req, 'Ask AI is not configured on this server.', '服务器尚未配置 Ask AI。') });
     const { question, facts, history = [], skill } = req.body ?? {};
     if (typeof question !== 'string' || !question.trim() || question.length > 600 ||
         !Array.isArray(facts) || facts.length > 25 ||
@@ -80,19 +86,19 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
         history.some(turn => typeof turn?.question !== 'string' || turn.question.length > 600 ||
           typeof turn.answer !== 'string' || turn.answer.length > 2400) ||
         (skill != null && (typeof skill !== 'string' || skill.length > 3800))) {
-      return res.status(400).json({ error: '请检查问题和所选餐食。' });
+      return res.status(400).json({ error: msg(req, 'Check the question and selected meal.', '请检查问题和所选餐食。') });
     }
     try {
-      res.json(await ask({ question, facts, history, skill, spend }));
+      res.json(await ask({ question, facts, history, skill, spend, lang: isZh(req) ? 'zh' : 'en' }));
     } catch (error) {
-      modelFailure(error, res);
+      modelFailure(error, req, res);
     }
   });
   app.put('/api/reminders/:id', authenticate, (req, res) => {
     const { date, subscription } = req.body ?? {};
-    if (!sendPush) return res.status(503).json({ error: '服务器尚未开启通知推送。' });
+    if (!sendPush) return res.status(503).json({ error: msg(req, 'Push notifications are not enabled on this server.', '服务器尚未开启通知推送。') });
     if (!id.test(req.params.id) || typeof date !== 'string' || !day.test(date) || !validPush(subscription)) {
-      return res.status(400).json({ error: '无法登记提醒，请检查通知权限。' });
+      return res.status(400).json({ error: msg(req, 'Could not schedule reminder. Check notification permission.', '无法登记提醒，请检查通知权限。') });
     }
     const entry = req.params.id;
     try {
@@ -100,12 +106,13 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
       }, {
-        title: 'FitTwin 餐记', body: '这杯喝了多少？点开确认。',
+        title: msg(req, 'FitTwin Food Journal', 'FitTwin 餐记'),
+        body: msg(req, 'How much did you drink? Tap to confirm.', '这杯喝了多少？点开确认。'),
         url: `/?day=${date}&drink=${entry}`, tag: `drink-${entry}`,
       });
       res.json({ due });
     } catch (error) {
-      if (error.status === 429) return res.status(429).json({ error: '提醒队列已满。' });
+      if (error.status === 429) return res.status(429).json({ error: msg(req, 'Reminder queue is full.', '提醒队列已满。') });
       throw error;
     }
   });
@@ -113,7 +120,7 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     pending.cancel(`${req.username}:${req.params.id}`);
     res.sendStatus(204);
   });
-  app.use('/api', (req, res) => res.status(404).json({ error: '请求的功能不存在。' }));
+  app.use('/api', (req, res) => res.status(404).json({ error: msg(req, 'Endpoint not found.', '请求的功能不存在。') }));
   if (dist) {
     app.use('/assets', express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
     app.use(express.static(dist, { maxAge: 0 }));
@@ -121,7 +128,11 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   app.use((error, req, res, next) => {
     const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500;
     if (status === 500) console.error('Journal request failed:', error.code ?? error.name);
-    res.status(status).json({ error: status === 413 ? '这张照片太大。' : '暂时无法完成请求。' });
+    res.status(status).json({
+      error: status === 413
+        ? msg(req, 'This photo is too large.', '这张照片太大。')
+        : msg(req, 'Could not complete the request right now.', '暂时无法完成请求。'),
+    });
   });
   return app;
 }

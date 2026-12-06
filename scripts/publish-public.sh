@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Syncs web/ and ios/FitTwinCaptureArt/{grip.png,plate.png} from a committed
-# MealNote revision to the public FitTwin_Ressearch release branch.
+# Syncs web/ from a committed MealNote revision to the public FitTwin_Ressearch
+# release branch, removing deprecated MealScan/ios files if present.
 
 PUBLIC_REPO_URL="${PUBLIC_REPO_URL:-https://github.com/Nitto793/FitTwin_Ressearch.git}"
 PUBLIC_BRANCH="${PUBLIC_BRANCH:-release/food-journal-web}"
@@ -20,7 +20,7 @@ Usage: ./scripts/publish-public.sh [commit-ref] [--dry-run] [--allow-dirty]
 Options:
   commit-ref     Private repo commit, tag, or branch to publish (default: HEAD).
   --dry-run      Run build, test, and diff checks without pushing.
-  --allow-dirty  Allow publishing HEAD even if web/ or ios/FitTwinCaptureArt/ has uncommitted edits.
+  --allow-dirty  Allow publishing HEAD even if web/ has uncommitted edits.
   -h, --help     Show this help message.
 
 Environment overrides:
@@ -60,8 +60,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
 if [[ "$COMMIT_REF" == "HEAD" && "$ALLOW_DIRTY" -eq 0 ]]; then
-  if [[ -n "$(git status --porcelain -- web ios/FitTwinCaptureArt/grip.png ios/FitTwinCaptureArt/plate.png)" ]]; then
-    echo "Refusing to publish HEAD with uncommitted changes under web/ or ios/FitTwinCaptureArt/." >&2
+  if [[ -n "$(git status --porcelain -- web)" ]]; then
+    echo "Refusing to publish HEAD with uncommitted changes under web/." >&2
     echo "Commit your changes first, pass an explicit commit SHA, or pass --allow-dirty." >&2
     exit 1
   fi
@@ -78,19 +78,16 @@ VERIFY_DIR="$TMP_ROOT/verify"
 PUBLIC_CLONE="$TMP_ROOT/public"
 mkdir -p "$STAGE_DIR" "$VERIFY_DIR"
 
-echo "[1/6] Exporting web/ and capture art from $SOURCE_SHORT ($SOURCE_SHA)..."
-git archive "$SOURCE_SHA" -- \
-  web \
-  ios/FitTwinCaptureArt/grip.png \
-  ios/FitTwinCaptureArt/plate.png | tar -x -C "$STAGE_DIR"
+echo "[1/6] Exporting web/ from $SOURCE_SHORT ($SOURCE_SHA)..."
+git archive "$SOURCE_SHA" -- web | tar -x -C "$STAGE_DIR"
 
 echo "[2/6] Running hygiene checks on exported files..."
 for required in \
   "web/package.json" \
   "web/package-lock.json" \
   "web/.env.example" \
-  "ios/FitTwinCaptureArt/grip.png" \
-  "ios/FitTwinCaptureArt/plate.png"; do
+  "web/src/assets/grip.png" \
+  "web/src/assets/plate.png"; do
   if [[ ! -f "$STAGE_DIR/$required" ]]; then
     echo "Missing required file in export: $required" >&2
     exit 1
@@ -138,21 +135,16 @@ else
 fi
 
 TARGET_DIR="$PUBLIC_CLONE/$TARGET_SUBDIR"
-mkdir -p "$TARGET_DIR/ios/FitTwinCaptureArt"
-rm -rf "$TARGET_DIR/web"
-rm -f "$TARGET_DIR/ios/FitTwinCaptureArt/grip.png" "$TARGET_DIR/ios/FitTwinCaptureArt/plate.png"
-
+mkdir -p "$TARGET_DIR"
+rm -rf "$TARGET_DIR/web" "$TARGET_DIR/ios"
 cp -R "$STAGE_DIR/web" "$TARGET_DIR/web"
-cp "$STAGE_DIR/ios/FitTwinCaptureArt/grip.png" "$TARGET_DIR/ios/FitTwinCaptureArt/grip.png"
-cp "$STAGE_DIR/ios/FitTwinCaptureArt/plate.png" "$TARGET_DIR/ios/FitTwinCaptureArt/plate.png"
 
-git -C "$PUBLIC_CLONE" add -A -- \
-  "$TARGET_SUBDIR/web" \
-  "$TARGET_SUBDIR/ios/FitTwinCaptureArt/grip.png" \
-  "$TARGET_SUBDIR/ios/FitTwinCaptureArt/plate.png"
+git -C "$PUBLIC_CLONE" add -A -- "$TARGET_SUBDIR/web"
+if git -C "$PUBLIC_CLONE" ls-files --error-unmatch "$TARGET_SUBDIR/ios" >/dev/null 2>&1; then
+  git -C "$PUBLIC_CLONE" rm -rf --quiet -- "$TARGET_SUBDIR/ios"
+fi
 
-# Guard: make sure nothing outside the allowed paths is staged.
-UNEXPECTED="$(git -C "$PUBLIC_CLONE" diff --cached --name-only | grep -Ev "^${TARGET_SUBDIR}/(web/|ios/FitTwinCaptureArt/(grip|plate)\.png$)" || true)"
+UNEXPECTED="$(git -C "$PUBLIC_CLONE" diff --cached --name-only | grep -Ev "^${TARGET_SUBDIR}/(web/|ios/)" || true)"
 if [[ -n "$UNEXPECTED" ]]; then
   echo "Unexpected staged paths detected:" >&2
   echo "$UNEXPECTED" >&2
@@ -175,11 +167,11 @@ PUBLIC_SHA="$(git -C "$PUBLIC_CLONE" rev-parse HEAD)"
 echo "[6/6] Comparing file digests between private export and public tree..."
 (
   cd "$STAGE_DIR"
-  find . -type f | sort | xargs shasum -a 256
+  find ./web -type f | sort | xargs shasum -a 256
 ) > "$TMP_ROOT/stage.sha256"
 (
   cd "$TARGET_DIR"
-  find ./web ./ios/FitTwinCaptureArt/grip.png ./ios/FitTwinCaptureArt/plate.png -type f | sort | xargs shasum -a 256
+  find ./web -type f | sort | xargs shasum -a 256
 ) > "$TMP_ROOT/public.sha256"
 diff -u "$TMP_ROOT/stage.sha256" "$TMP_ROOT/public.sha256"
 

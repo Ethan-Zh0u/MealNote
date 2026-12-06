@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
+import { LanguageProvider, useI18n } from './i18n.js';
 import { Journal } from './Journal.jsx';
-import plate from '../../ios/FitTwinCaptureArt/plate.png';
+import plate from './assets/plate.png';
 import './style.css';
 
 const values = form => ({ username: form.get('username'), password: form.get('password'), invite: form.get('invite') });
@@ -23,6 +24,7 @@ function device(value) {
 }
 
 function Login({ onLogin }) {
+  const { lang, toggleLang, tr } = useI18n();
   const [register, setRegister] = useState(false);
   const [inviteRequired, setInviteRequired] = useState(false);
   const [error, setError] = useState('');
@@ -42,23 +44,27 @@ function Login({ onLogin }) {
   }
 
   return <main className="login">
+    <div className="row" style={{ width: '100%', justifyContent: 'flex-end' }}>
+      <button className="text" type="button" onClick={toggleLang}>{lang === 'en' ? '中文' : 'English'}</button>
+    </div>
     <img src={plate} alt="" />
-    <h1>FitTwin 餐记</h1>
+    <h1>{tr('FitTwin Food Journal', 'FitTwin 餐记')}</h1>
     <form className="sheet" onSubmit={submit}>
-      <h2>{register ? '创建账号' : '登录'}</h2>
-      <label>用户名<input name="username" autoComplete="username" autoCapitalize="none" minLength={3} maxLength={40} required /></label>
-      <label>密码<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required /></label>
-      {register && inviteRequired && <label>组内邀请码<input name="invite" type="password" required /></label>}
+      <h2>{register ? tr('Create account', '创建账号') : tr('Sign in', '登录')}</h2>
+      <label>{tr('Username', '用户名')}<input name="username" autoComplete="username" autoCapitalize="none" minLength={3} maxLength={40} required /></label>
+      <label>{tr('Password', '密码')}<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required /></label>
+      {register && inviteRequired && <label>{tr('Team invite code', '组内邀请码')}<input name="invite" type="password" required /></label>}
       {error && <p role="alert" className="error">{error}</p>}
-      <button className="primary" disabled={busy}>{register ? '创建账号' : '登录'}</button>
+      <button className="primary" disabled={busy}>{register ? tr('Create account', '创建账号') : tr('Sign in', '登录')}</button>
       <button className="text" type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); }}>
-        {register ? '已有账号，去登录' : '创建账号'}
+        {register ? tr('Already have an account? Sign in', '已有账号，去登录') : tr('Create account', '创建账号')}
       </button>
     </form>
   </main>;
 }
 
 function App() {
+  const { tr } = useI18n();
   const [account, setAccount] = useState(undefined);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
@@ -80,7 +86,7 @@ function App() {
       if (issue.status === 401) { device(null); setAccount(null); return; }
       const prior = getDevice();
       if (prior?.expires > Date.now()) { setOffline(true); setAccount(prior.username); }
-      else { setAccount(null); setError('无法连接餐记服务器。首次登录需要联网。'); }
+      else { setAccount(null); setError(tr('Could not reach the journal server. First sign-in requires an internet connection.', '无法连接餐记服务器。首次登录需要联网。')); }
     }
   }
   useEffect(() => {
@@ -115,9 +121,9 @@ function App() {
     setOffline(false); setError(''); setAccount(username);
     authChannel?.postMessage('session-changed');
   }
-  if (error) return <main className="login"><p role="alert">{error}</p><button onClick={check}>重试</button></main>;
-  if (account === undefined) return <main className="login"><p role="status">正在打开餐记…</p></main>;
+  if (error) return <main className="login"><p role="alert">{error}</p><button onClick={check}>{tr('Retry', '重试')}</button></main>;
+  if (account === undefined) return <main className="login"><p role="status">{tr('Opening journal…', '正在打开餐记…')}</p></main>;
   return account ? <Journal key={account} account={account} offline={offline} signOut={signOut} /> : <Login onLogin={signIn} />;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<LanguageProvider><App /></LanguageProvider>);

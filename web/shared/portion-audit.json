@@ -1,8 +1,8 @@
 {
   "id": "portion-audit",
   "version": 1,
-  "name": "份量复核",
-  "summary": "对比最初估算、实称份量与剩余食物。",
+  "name": "Portion audit",
+  "summary": "Compare the original estimate, weighed portion, and leftovers.",
   "fields": [],
-  "instruction": "仅在已有克数记录时比较克重；说明对剩余食物所作的假设，并用简体中文回复。"
+  "instruction": "Compare gram weights only when recorded. State any assumptions about leftovers, and reply in the language of the question."
 }

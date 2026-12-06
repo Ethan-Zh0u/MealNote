@@ -49,33 +49,35 @@ test('Ask AI only proposes an explicit record update, with no conversion between
 });
 
 test('bundled food and drink catalogues and sports package bases are reusable', () => {
-  const eggs = foods.find(food => food.name === '水煮蛋');
+  const eggs = foods.find(food => food.name === 'Boiled egg');
+  assert.equal(eggs.nameZh, '水煮蛋');
   assert.equal(eggs.gramsPerPortion, 50);
   assert.equal(intake({ ...eggs, consumed: 100 }).kcal, 143);
-  const latte = drinks.find(drink => drink.name === '拿铁');
+  const latte = drinks.find(drink => drink.name === 'Latte');
+  assert.equal(latte.nameZh, '拿铁');
   const cup = drinkNutrition(latte, 350, 2, latte.sugarSetting, latte.milk);
   assert.equal(cup.kcal, 140);
   assert.equal(cup.caffeine, 150);
   assert.equal(drinkNutrition(latte, 350, 1, latte.sugarSetting, latte.milk).caffeine, 75);
-  const supplement = { kind: 'supplement', unit: '勺', consumed: 1.5, served: 1, nutrition: { protein: 20 }, gramsPerUnit: 30 };
+  const supplement = { kind: 'supplement', unit: 'scoop', consumed: 1.5, served: 1, nutrition: { protein: 20 }, gramsPerUnit: 30 };
   assert.equal(intake(supplement).protein, 30);
   assert.deepEqual(waterRange(70), { low: 1350, high: 1550, goal: 1450 });
 });
 
 test('imports a native-style skill with summary and hint', () => {
-  const draft = { id: 'portion-audit', version: 1, name: '份量复核', summary: '核对依据', instruction: '说明剩余量',
-    fields: [{ id: 'basis', label: '依据', hint: '实称克数', required: true }] };
-  assert.equal(parseSkill(draft).purpose, '核对依据');
-  assert.equal(parseSkill(draft).fields[0].placeholder, '实称克数');
+  const draft = { id: 'portion-audit', version: 1, name: 'Portion audit', summary: 'Check basis', instruction: 'Explain leftovers',
+    fields: [{ id: 'basis', label: 'Basis', hint: 'Weighed grams', required: true }] };
+  assert.equal(parseSkill(draft).purpose, 'Check basis');
+  assert.equal(parseSkill(draft).fields[0].placeholder, 'Weighed grams');
 });
 
 test('per-meal answer is classified, grounded and reviewed before display', async () => {
-  const queue = [{ route: 'nutrition' }, { answer: '约 20 g 蛋白质。', ids: ['item-1'] }, { accept: true }];
+  const queue = [{ route: 'nutrition' }, { answer: 'About 20 g of protein.', ids: ['item-1'] }, { accept: true }];
   let calls = 0;
   const ai = createMealAI({ key: 'synthetic', fetcher: async () => new Response(JSON.stringify({
     choices: [{ message: { content: JSON.stringify(queue.shift()) } }],
   })) });
-  const result = await ai.ask({ question: '这餐蛋白质够吗？', facts: [{ id: 'item-1', text: '20 g' }], history: [], spend: () => calls++ });
+  const result = await ai.ask({ question: 'Is the protein enough in this meal?', facts: [{ id: 'item-1', text: '20 g' }], history: [], spend: () => calls++ });
   assert.equal(calls, 3);
   assert.deepEqual(result.ids, ['item-1']);
   assert.equal(result.contextual, true);
