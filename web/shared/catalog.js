@@ -400,6 +400,66 @@ export const drinks = [
     }
   },
   {
+    "id": "builtin-coconut-latte",
+    "category": "coffee",
+    "name": "Coconut latte",
+    "nameZh": "生椰拿铁",
+    "kind": "drink",
+    "served": 350.0,
+    "shots": 2.0,
+    "caffeinePerShot": 75.0,
+    "sugarSetting": "Half sugar",
+    "milk": "Coconut milk",
+    "nutrition": {
+      "kcal": 230.0,
+      "protein": 3.5,
+      "carbs": 26.0,
+      "fat": 11.0,
+      "sugar": 18.0,
+      "caffeine": 150.0
+    }
+  },
+  {
+    "id": "builtin-flavored-latte",
+    "category": "coffee",
+    "name": "Flavored latte",
+    "nameZh": "风味拿铁",
+    "kind": "drink",
+    "served": 350.0,
+    "shots": 2.0,
+    "caffeinePerShot": 75.0,
+    "sugarSetting": "Half sugar",
+    "milk": "Milk",
+    "nutrition": {
+      "kcal": 210.0,
+      "protein": 7.5,
+      "carbs": 26.0,
+      "fat": 7.0,
+      "sugar": 24.0,
+      "caffeine": 150.0
+    }
+  },
+  {
+    "id": "builtin-light-milk-tea",
+    "category": "milkTea",
+    "name": "Light milk tea",
+    "nameZh": "轻乳茶",
+    "kind": "drink",
+    "served": 500.0,
+    "shots": null,
+    "caffeinePerShot": null,
+    "sugarSetting": "Half sugar",
+    "milk": "Milk",
+    "nutrition": {
+      "kcal": 210.0,
+      "protein": 5.0,
+      "carbs": 28.0,
+      "fat": 7.5,
+      "sugar": 20.0,
+      "caffeine": 90.0
+    }
+  },
+  {
     "id": "builtin-milk-tea",
     "category": "milkTea",
     "name": "Milk tea",
@@ -520,6 +580,26 @@ export const drinks = [
     }
   },
   {
+    "id": "builtin-unsweetened-tea",
+    "category": "milkTea",
+    "name": "Unsweetened tea",
+    "nameZh": "无糖茶饮",
+    "kind": "drink",
+    "served": 500.0,
+    "shots": null,
+    "caffeinePerShot": null,
+    "sugarSetting": "Unsweetened",
+    "milk": "",
+    "nutrition": {
+      "kcal": 0.0,
+      "protein": 0.0,
+      "carbs": 0.0,
+      "fat": 0.0,
+      "sugar": 0.0,
+      "caffeine": 65.0
+    }
+  },
+  {
     "id": "builtin-sparkling-water",
     "category": "other",
     "name": "Sparkling water",
@@ -600,6 +680,27 @@ export const drinks = [
     }
   },
   {
+    "id": "builtin-zero-cola",
+    "category": "other",
+    "name": "Zero-sugar cola",
+    "nameZh": "无糖可乐",
+    "kind": "drink",
+    "served": 500.0,
+    "shots": null,
+    "caffeinePerShot": null,
+    "sugarSetting": "Unsweetened",
+    "milk": "",
+    "nutrition": {
+      "kcal": 0.0,
+      "protein": 0.0,
+      "carbs": 0.0,
+      "fat": 0.0,
+      "sugar": 0.0,
+      "sodium": 45.0,
+      "caffeine": 50.0
+    }
+  },
+  {
     "id": "builtin-cola",
     "category": "other",
     "name": "Cola",
@@ -616,6 +717,7 @@ export const drinks = [
       "carbs": 35.0,
       "fat": 0.0,
       "sugar": 35.0,
+      "sodium": 35.0,
       "caffeine": 34.0
     }
   }

@@ -125,6 +125,7 @@ export function ItemInputs({ item, change, showLabel = true, fixedServing = fals
     ['Milk', tr('Milk', '牛奶')],
     ['Oat milk', tr('Oat milk', '燕麦奶')],
     ['Skim milk', tr('Skim milk', '脱脂奶')],
+    ['Coconut milk', tr('Coconut milk', '椰乳')],
   ];
   return <div className="item-input">
     <label>{item.kind === 'drink' ? tr('Drink name', '饮品名称') : item.kind === 'supplement' ? tr('Product name', '产品名称') : tr('Food name', '食物名称')}<input maxLength={100} value={item.name} onChange={e => {
@@ -139,7 +140,7 @@ export function ItemInputs({ item, change, showLabel = true, fixedServing = fals
     {item.served > 0 && <div className="chips">
       <button type="button" onClick={() => numeric('consumed', item.served / 2)}>{item.kind === 'drink' ? tr('Half cup', '半杯') : tr('Half', '半份')}</button>
       <button type="button" onClick={() => numeric('consumed', item.served)}>{item.kind === 'drink' ? tr('Full cup', '全杯') : tr('All', '整份')}</button>
-      {item.kind === 'drink' && [250, 350, 500].map(ml => <button type="button" key={ml} onClick={() => adjust({ ...item, served: ml, consumed: ml })}>{ml} mL</button>)}
+      {item.kind === 'drink' && [250, 350, 450, 500].map(ml => <button type="button" key={ml} onClick={() => adjust({ ...item, served: ml, consumed: ml })}>{ml} mL</button>)}
     </div>}
     <Disclosure title={<>{tr('Whole-serving nutrition', '整份营养')}{item.source === 'estimate' ? tr(' · AI estimate', ' · AI 估算') : ''}</>}>
       <div className="columns nutrients">{fields.map(([key]) => (
@@ -170,7 +171,7 @@ export function ItemInputs({ item, change, showLabel = true, fixedServing = fals
   </div>;
 }
 
-export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraft, onAsk }) {
+export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, onClose, onDraft, onAsk }) {
   const { lang, tr } = useI18n();
   const previous = entry.record;
   const scan = ['capture', 'label'].includes(entry.path);
@@ -184,7 +185,11 @@ export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraf
   const [items, setItems] = useState(entry.draft?.items ?? (previous ? recordItems(previous) : []));
   const [excluded, setExcluded] = useState(entry.draft?.excluded ?? []);
   const [uncertainties, setUncertainties] = useState(entry.draft?.uncertainties ?? []);
-  const [selection, setSelection] = useState(null);
+  const [selection, setSelection] = useState(
+    entry.asPreset && firstMode === 'manual' && !entry.draft?.items?.length && !previous
+      ? { ...blankItem('drink'), name: entry.draft?.title ?? '' }
+      : null,
+  );
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
@@ -228,8 +233,18 @@ export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraf
   function ask() {
     const preview = renderRecord();
     onAsk(preview, next => {
-      // An edit only touches selected items. Unchecked items must remain available.
-      setItems(all => all.map(item => next.items.find(value => value.id === item.id) ?? item));
+      // Support editing existing items, appending new items, and removing items inside the draft.
+      const removed = new Set(next.removedItemIds ?? []);
+      const nextById = new Map((next.items ?? []).map(value => [value.id, value]));
+      setItems(all => {
+        const updated = all
+          .filter(item => !removed.has(item.id))
+          .map(item => nextById.get(item.id) ?? item);
+        const existingIds = new Set(updated.map(item => item.id));
+        const added = (next.items ?? []).filter(item => !existingIds.has(item.id) && !removed.has(item.id));
+        return [...updated, ...added];
+      });
+      if (removed.size) setExcluded(list => list.filter(id => !removed.has(id)));
       setConversation(next.conversation ?? []);
       setHistory(next.portionHistory ?? []);
       setRevision(next.revision);
@@ -249,6 +264,22 @@ export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraf
       photos: source === 'receipt' ? [] : photos.map(({ data }) => ({ data })),
       note, pending, source, uncertainties,
     };
+  }
+  async function commitPreset() {
+    const candidate = selection ?? visible[0];
+    if (!candidate || !ready(candidate) || !onSavePreset) {
+      setFeedback(tr('Check the drink name and serving size.', '请核对饮品名称和容量。'));
+      return;
+    }
+    setBusy(true);
+    setFeedback('');
+    try {
+      await onSavePreset(drinkPreset({ ...candidate, name: candidate.name.trim() || title.trim() }));
+    } catch (issue) {
+      setFeedback(issue.message || tr('Could not save shortcut. Try again.', '常用饮品未能保存，请重试。'));
+    } finally {
+      setBusy(false);
+    }
   }
   async function commit(pending = false) {
     if (selection || (!visible.length && !title.trim()) || !visible.every(ready) || !at || new Date(day + 'T' + at).getTime() > Date.now()) {
@@ -415,10 +446,15 @@ export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraf
       <Disclosure title={tr('Add meal photo', '添加餐食照片')}><Capture mode="label" more={1} photos={photos} onChange={setPhotos} /></Disclosure>
       {items.length > 0 && <p>{tr(`Total ${number(summarize([{ items }]).kcal.value)} kcal`, `本份热量 ${number(summarize([{ items }]).kcal.value)} 千卡`)}</p>}
       <div className="screen-actions">
-        {entry.kind === 'drink' && !previous && visible.length === 1 && day === localDay() &&
-          <button className="secondary" disabled={busy || selection !== null || !visible.every(ready)} onClick={() => commit(true)}>
-            {config.pushKey ? tr('Remind me in 20 min', '20 分钟后提醒我') : tr('Confirm amount later', '稍后确认饮用量')}</button>}
-        <button className="primary" disabled={busy || selection !== null} onClick={() => commit()}>{tr('Save', '保存')}</button>
+        {entry.asPreset && onSavePreset ? (
+          <button className="primary" disabled={busy || (!selection && !visible.length) || (selection ? !ready(selection) : !visible.every(ready))} onClick={commitPreset}>
+            <Check size={18} />{tr('Save shortcut', '存为常用饮品')}</button>
+        ) : <>
+          {entry.kind === 'drink' && !previous && visible.length === 1 && day === localDay() &&
+            <button className="secondary" disabled={busy || selection !== null || !visible.every(ready)} onClick={() => commit(true)}>
+              {config.pushKey ? tr('Remind me in 20 min', '20 分钟后提醒我') : tr('Confirm amount later', '稍后确认饮用量')}</button>}
+          <button className="primary" disabled={busy || selection !== null} onClick={() => commit()}>{tr('Save', '保存')}</button>
+        </>}
       </div>
     </>}
     {stage === 'result' && <>
@@ -460,8 +496,13 @@ export function RecordEditor({ entry, day, config, tags, onSave, onClose, onDraf
         <button className="text" disabled={busy} onClick={() => commit(true)}><Clock3 size={16} />{config.pushKey ?
           tr('Remind me in 20 min', '20 分钟后提醒我') : tr('Confirm how much later', '稍后确认饮用量')}</button>}
       <div className="screen-actions">
-        <button className="primary" disabled={busy || !visible.length || !visible.every(ready)} onClick={() => commit()}>
-          <Check size={18} />{previous ? tr('Save changes', '保存修改') : tr('Save to journal', '保存到日志')}</button>
+        {entry.asPreset && onSavePreset && visible.length === 1 && visible[0].kind === 'drink' ? (
+          <button className="primary" disabled={busy || !visible.every(ready)} onClick={commitPreset}>
+            <Check size={18} />{tr('Save shortcut', '存为常用饮品')}</button>
+        ) : (
+          <button className="primary" disabled={busy || !visible.length || !visible.every(ready)} onClick={() => commit()}>
+            <Check size={18} />{previous ? tr('Save changes', '保存修改') : tr('Save to journal', '保存到日志')}</button>
+        )}
       </div>
     </>}
     {!config.ai && ['review', 'evidence'].includes(stage) && <Meta>{tr('DeepSeek is not configured. You can still log manually or scan nutrition labels on device.', 'DeepSeek 连接未开启。你仍可以手记或使用本机营养表识别。')}</Meta>}

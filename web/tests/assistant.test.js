@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
-import { createMealAI } from '../server/deepseek.js';
-import { clockFact, dayFacts, drinkPreset, estimatedItem, journalContext, resolveAction, revisedRecord } from '../shared/journal-context.js';
+import { cleanEstimate, cleanUrl, createMealAI } from '../server/deepseek.js';
+import { applyPortion, clockFact, dayFacts, drinkPreset, estimatedItem, journalContext, resolveAction, resolveOperations, revisedRecord } from '../shared/journal-context.js';
 import { intake, proposedChange, summarize } from '../shared/nutrition.js';
 import { shot } from '../src/capture.js';
 import { recordsFor, saveRecord } from '../src/local.js';
@@ -322,41 +322,44 @@ test('Ask AI creates a branded shortcut from any journal view and passes only th
   assert.equal(calls[2].req.thinking.type, 'disabled');
 });
 
-test('failed lookup preserves a branded proposal with unknown nutrition and an explanation', async () => {
+test('failed lookup for an unclassifiable drink reports unavailability instead of creating a blank shortcut', async () => {
   const { ai, calls } = mockAI([
-    { route: 'preset', description: 'Example coffee large', product: 'Example coffee large' },
+    { route: 'preset', description: 'Example specialty drink', product: 'Example specialty drink' },
     { errorStatus: 504 },
     { errorStatus: 504 },
-    { items: [{ name: 'Example coffee large', served: null, nutrition: { kcal: 40, caffeine: 200 } }] },
+    { items: [{ name: 'Example specialty drink', served: null, fallbackCategory: null, nutrition: { kcal: 40, caffeine: 200 } }] },
   ]);
   const { facts, byId } = journalContext({ day, records: [], view: 'drink' });
   let spent = 0;
-  const reply = await ai.ask({ question: 'Save Example coffee large as a shortcut', facts, history: [], spend() { spent++; } });
-  const result = await resolveAction(reply, byId, () => assert.fail('Expected the branded estimate from /ask'));
-  assert.equal(result.items[0].served, null);
-  assert.equal(result.items[0].nutrition.caffeine, null);
-  assert.deepEqual(result.items[0].sources, []);
-  assert.match(result.uncertainties[0], /Web search is unavailable/);
+  const reply = await ai.ask({ question: 'Save Example specialty drink as a shortcut', facts, history: [], spend() { spent++; } });
+  assert.equal(reply.action, undefined);
+  assert.equal(reply.notFoundDrink?.name, 'Example specialty drink');
+  assert.equal(reply.notFoundDrink?.kind, 'preset');
+  assert.match(reply.answer, /Web search is temporarily unavailable/);
+  assert.equal(await resolveAction(reply, byId), null);
   assert.equal(calls.length, 4);
   assert.equal(spent, 4);
 });
 
-test('a sample branded recipe does not populate the shortcut nutrition when the order options are unconfirmed', async () => {
+test('unverified branded coffee falls back to standard large cup category estimate with clear reference note', async () => {
   const { ai } = mockAI([
     { route: 'preset', description: '示例大杯美式', product: '示例大杯美式' },
     { results: [{ title: 'Menu', url: 'https://example.com/menu', summary: 'Pay attention to the ice and brew settings.' }] },
-    { items: [{ name: '示例大杯美式', nutrition: { kcal: 20, caffeine: 120 },
+    { items: [{ name: '示例大杯美式', fallbackCategory: 'americano', size: 'large', nutrition: { kcal: 20, caffeine: 120 },
       sourceMatch: 'unverified', sourceIds: ['web-source-1'] }] },
   ]);
   const { facts, byId } = journalContext({ day, records: [], view: 'drink' });
   const reply = await ai.ask({ question: '把示例大杯美式存为常用。', facts, history: [], spend() {} });
-  const result = await resolveAction(reply, byId, () => assert.fail('Expected the branded estimate from /ask'));
+  const result = await resolveAction(reply, byId, () => assert.fail('Expected the branded estimate from /ask'), {}, 'zh');
   assert.equal(result.type, 'preset');
-  assert.equal(intake(result.items[0]).caffeine, null);
-  assert.match(result.uncertainties[0], /已联网查询，暂未核实/);
+  assert.equal(result.items[0].estimateTier, 'category_estimate');
+  assert.equal(result.items[0].served, 450);
+  assert.equal(intake(result.items[0]).caffeine, 150);
+  assert.deepEqual(result.items[0].sources, []);
+  assert.match(result.uncertainties[0], /未查到.*官方营养表.*常规大杯美式/);
 });
 
-test('a named shortcut can refresh an empty tag and save the published order without guessing drink volume', async () => {
+test('a named shortcut refreshes an empty tag, retains official nutrition, and defaults missing large cup volume to 450 mL', async () => {
   const name = '瑞幸大杯美式';
   const referenceRecipe = '大杯冰饮、埃塞金烘、默认浓度、不另外加糖、无奶';
   const source = { title: '标准美式', url: 'https://www.lkcoffee.com/products/americanos/americano' };
@@ -377,11 +380,12 @@ test('a named shortcut can refresh an empty tag and save the published order wit
   const tag = drinkPreset(result.items[0]);
   assert.equal(tag.referenceRecipe, referenceRecipe);
   assert.deepEqual(tag.sources, [source]);
-  assert.equal(tag.served, null);
+  assert.equal(tag.served, 450);
+  assert.equal(tag.volumeEstimated, true);
   const logged = intake(drinkPreset(tag));
   assert.equal(logged.kcal, 11);
   assert.equal(logged.caffeine, 164.3);
-  assert.equal(logged.fluid, null);
+  assert.equal(logged.fluid, 450);
 });
 
 test('hypotheticals use nutrition advice with chat history even if the classifier suggests a correction', async () => {
@@ -517,4 +521,162 @@ test('the viewfinder saves only the visible center crop in portrait and landscap
   assert.deepEqual(crop, [500, 0, 600, 1200, 0, 0, 600, 1200]);
   shot({ videoWidth: 1600, videoHeight: 1200, clientWidth: 800, clientHeight: 400 });
   assert.deepEqual(crop, [0, 200, 1600, 800, 0, 0, 1350, 675]);
+});
+
+test('unknown fictional drink shortcut never returns a blank card and offers camera/manual guidance', async () => {
+  const { ai } = mockAI([
+    { route: 'preset', description: '火星限量紫雾特饮', product: '火星限量紫雾特饮' },
+    { results: [] },
+    { items: [{ name: '火星限量紫雾特饮', served: null, fallbackCategory: null, sourceMatch: 'unverified', nutrition: {} }] },
+  ]);
+  const { facts } = journalContext({ day, records: [], view: 'drink' });
+  const reply = await ai.ask({ question: '帮我建一个火星限量紫雾特饮的快捷按钮', facts, history: [], lang: 'zh', spend() {} });
+  assert.equal(reply.action, undefined);
+  assert.equal(reply.notFoundDrink?.name, '火星限量紫雾特饮');
+  assert.match(reply.answer, /查不到.*没有帮你创建空白标签/);
+  assert.match(reply.answer, /拍一张照片|拍照/);
+});
+
+test('partial verified branded snack retains core verified nutrition instead of wiping all fields', () => {
+  const matches = [{
+    fact: { id: 'web-source-1', text: 'Lay\'s 70g: 397 kcal, fat 24g, carbs 35g' },
+    link: { title: 'Snack label', url: 'https://example.com/chips' },
+  }];
+  const [item] = cleanEstimate({
+    items: [{
+      name: '乐事原味薯片',
+      kind: 'food',
+      served: 35,
+      consumed: 35,
+      product: true,
+      sourceMatch: 'partial',
+      sourceIds: ['web-source-1'],
+      nutrition: { kcal: 198.5, fat: 12, carbs: 17.5, protein: null, sodium: null },
+    }],
+  }, 'food', matches, false, { lang: 'zh' });
+  assert.equal(item.estimateTier, 'verified_partial');
+  assert.equal(item.nutrition.kcal, 198.5);
+  assert.equal(item.nutrition.fat, 12);
+  assert.equal(item.nutrition.sodium, null);
+  assert.equal(item.sources.length, 1);
+});
+
+test('increasing portion above initial served weight or volume scales nutrition without error', async () => {
+  const bottle = { id: 'pepsi', name: '百事无糖生可乐', kind: 'drink', served: 500, consumed: 500, nutrition: { kcal: 0, sodium: 45 } };
+  const chicken = { id: 'chk', name: '烤鸡胸肉', kind: 'food', served: 120, consumed: 120, nutrition: { kcal: 200, protein: 30 } };
+  const { byId } = journalContext({ day, records: [meal([bottle, chicken])], current: meal([bottle, chicken]), view: 'meal' });
+  const largerBottle = await resolveAction({ change: { id: 'item-1', kind: 'amount', value: 750, unit: 'mL' } }, byId);
+  assert.equal(largerBottle.items[0].served, 750);
+  assert.equal(largerBottle.items[0].consumed, 750);
+  assert.equal(intake(largerBottle.items[0]).sodium, 67.5);
+  const weighedChicken = await resolveAction({ change: { id: 'item-2', kind: 'amount', value: 165, unit: 'g' } }, byId);
+  assert.equal(weighedChicken.items[0].served, 165);
+  assert.equal(weighedChicken.items[0].consumed, 165);
+  assert.equal(intake(weighedChicken.items[0]).protein, 41.25);
+  const twoThirds = applyPortion({ ...drink, served: 400 }, { kind: 'fraction', value: 2 / 3 });
+  assert.equal(twoThirds.consumed, 266.7);
+});
+
+test('replace respects user-specified new portion and falls back to category recipe for generic drinks', async () => {
+  const amer = { id: 'amer', name: '美式咖啡', kind: 'drink', served: 350, consumed: 350, nutrition: { kcal: 10, caffeine: 150 } };
+  const { byId } = journalContext({ day, records: [meal([amer])], current: meal([amer]), view: 'meal' });
+  const result = await resolveAction(
+    { action: { type: 'replace', id: 'item-1', kind: 'drink', description: '燕麦拿铁，350 mL，只喝了一半' } },
+    byId,
+    async () => ({ items: [{ name: '燕麦拿铁', kind: 'drink', served: 350, servingFraction: 0.5, nutrition: {} }] }),
+    {},
+    'zh',
+  );
+  assert.equal(result.type, 'update');
+  assert.equal(result.items[0].consumed, 175);
+  assert.ok(intake(result.items[0]).kcal > 50);
+  assert.equal(intake(result.items[0]).caffeine, 75);
+});
+
+test('label_update, append, remove_item, delete_entry, and multi-step operations resolve cleanly', async () => {
+  const toast = { id: 'toast', name: '全麦吐司', kind: 'food', served: 100, consumed: 100, nutrition: { kcal: 260, protein: 10 } };
+  const pork = { id: 'pork', name: '红烧肉', kind: 'food', served: 150, consumed: 150, nutrition: { kcal: 480 } };
+  const current = meal([toast, pork]);
+  const { byId } = journalContext({ day, records: [current], current, view: 'meal', draft: true });
+
+  const labeled = await resolveAction({ labelUpdate: { id: 'item-1', basis: 'g', values: { kcal: 251, protein: 11 }, consumed: 80 } }, byId);
+  assert.equal(labeled.type, 'update');
+  assert.equal(labeled.items[0].consumed, 80);
+  assert.equal(Number(intake(labeled.items[0]).protein.toFixed(1)), 8.8);
+  assert.equal(Number(intake(labeled.items[0]).kcal.toFixed(1)), 200.8);
+
+  const removed = await resolveAction({ removeItem: { id: 'item-2' } }, byId);
+  assert.equal(removed.type, 'remove_item');
+  assert.equal(removed.items[0].name, '红烧肉');
+
+  const deleted = await resolveAction({ deleteEntry: { id: 'item-1' } }, byId);
+  assert.equal(deleted.type, 'delete_entry');
+
+  const pendingRow = { ...meal([drink], 'p1'), pending: true };
+  const pendingCtx = journalContext({ day, records: [pendingRow], current: pendingRow, view: 'meal' });
+  const zeroPending = await resolveAction({ change: { id: 'item-1', kind: 'fraction', value: 0 } }, pendingCtx.byId);
+  assert.equal(zeroPending.type, 'delete_entry');
+
+  const ops = await resolveOperations({
+    operations: [
+      { change: { id: 'item-1', kind: 'amount', value: 180, unit: 'g' } },
+      { action: { type: 'log', kind: 'food', description: '香蕉 1 根' }, estimate: { items: [{ name: '香蕉', kind: 'food', served: 120, nutrition: { kcal: 110 } }] } },
+    ],
+  }, byId);
+  assert.equal(ops.length, 2);
+  assert.equal(ops[0].type, 'update');
+  assert.equal(ops[0].items[0].consumed, 180);
+  assert.equal(ops[1].type, 'log');
+  assert.equal(ops[1].items[0].name, '香蕉');
+});
+
+test('supplements accept direct gram logging for creatine and protein powder', async () => {
+  const settings = { sports: { powder: { name: '乳清蛋白粉', grams: 30, values: { kcal: 120, protein: 24 } } } };
+  const creatine = await resolveAction({ action: { type: 'supplement', kind: 'creatine', grams: 5 } }, new Map(), null, {}, 'zh');
+  assert.equal(creatine.items[0].unit, 'g');
+  assert.equal(creatine.items[0].consumed, 5);
+  assert.equal(intake(creatine.items[0]).creatine, 5);
+  assert.equal(intake(creatine.items[0]).kcal, 0);
+
+  const powder = await resolveAction({ action: { type: 'supplement', kind: 'powder', grams: 45 } }, new Map(), null, settings, 'zh');
+  assert.equal(powder.items[0].consumed, 1.5);
+  assert.equal(intake(powder.items[0]).protein, 36);
+  assert.equal(intake(powder.items[0]).kcal, 180);
+});
+
+test('context includes focused entry lock, weight, hydration semantics, historical vs today split, and 7-day summary', () => {
+  const pastDay = '2026-12-03';
+  const todayDay = '2026-12-07';
+  const pastEntry = { ...meal([drink], 'past-cup'), day: pastDay };
+  const todayEntry = { ...meal([rice], 'today-rice'), day: todayDay };
+  const { facts: mealFacts } = journalContext({
+    day: pastDay,
+    todayDay,
+    records: [pastEntry],
+    allRecords: [pastEntry, todayEntry],
+    current: pastEntry,
+    settings: { weight: 55, waterGoal: 1125 },
+    view: 'meal',
+  });
+  assert.match(mealFacts.find(f => f.id === 'view').text, /Focused entry:/);
+  assert.match(mealFacts.find(f => f.id === 'water-goal').text, /not a safety upper limit/);
+  assert.match(mealFacts.find(f => f.id === 'user-weight').text, /55 kg/);
+  assert.match(mealFacts.find(f => f.id === 'journal-day').text, /historical date/);
+  assert.match(mealFacts.find(f => f.id === 'today-totals').text, /2026-12-07/);
+
+  const { facts: dayScopeFacts } = journalContext({
+    day: todayDay,
+    todayDay,
+    records: [todayEntry],
+    allRecords: [pastEntry, todayEntry],
+    settings: { weight: 70 },
+    view: 'day',
+  });
+  assert.match(dayScopeFacts.find(f => f.id === 'recent-7d').text, /2026-12-03/);
+  assert.match(dayScopeFacts.find(f => f.id === 'recent-7d').text, /2026-12-07/);
+});
+
+test('cleanUrl strips tracking parameters and deduplicates affiliate URLs', () => {
+  const cleaned = cleanUrl('https://www.amazon.co.uk/dp/B000GISU1M?tag=slickdeals09-20&ascsubtag=abc&ref_=ewc_pr_img_1&utm_source=test');
+  assert.equal(cleaned.href, 'https://www.amazon.co.uk/dp/B000GISU1M');
 });

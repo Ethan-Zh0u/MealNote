@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Bookmark, Camera, Coffee, Droplet, Plus, ScanLine, Sparkles, X } from 'lucide-react';
+import { Bookmark, Camera, Coffee, Droplet, Pencil, Plus, ScanLine, Sparkles, X } from 'lucide-react';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
-import { applyPortion, supplementItem, supplementNames } from '../shared/journal-context.js';
-import { LabelEditor } from './RecordEditor.jsx';
+import { applyPortion, drinkPreset, supplementItem, supplementNames } from '../shared/journal-context.js';
+import { ItemInputs, LabelEditor } from './RecordEditor.jsx';
 import { amount, fields, intake, recordItems, summarize, validAmount, waterRange } from '../shared/nutrition.js';
 import { parseSkill } from '../shared/skills.js';
 import audit from '../shared/portion-audit.json';
@@ -13,46 +13,90 @@ import { Amount, AskEntry, Disclosure, Meta, number, Top, time } from './ui.jsx'
 import { VesselIcon, WaterBottleProgress } from './WaterGraphics.jsx';
 
 export const builtInSkills = [audit, recipe].map(parseSkill);
-function DrinkShortcuts({ tags, log, remove }) {
+function DrinkShortcuts({ tags, log, remove, update, onAdd }) {
   const { tr } = useI18n();
   const [manage, setManage] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  if (!tags?.length) return null;
+  if (!tags?.length && !onAdd) return null;
   async function choose(tag) {
+    if (busy || manage) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      await log(tag);
+      setStatus(tr(`Logged one ${tag.name}.`, `已记录一杯${tag.name}。`));
+    } catch (issue) { setStatus(issue.message); }
+    finally { setBusy(false); }
+  }
+  async function removeOne(tag) {
     if (busy) return;
     setBusy(true);
     setStatus('');
     try {
-      if (manage) {
-        await remove(tag);
-        if (tags.length === 1) setManage(false);
-      } else {
-        await log(tag);
-        setStatus(tr(`Logged one ${tag.name}.`, `已记录一杯${tag.name}。`));
-      }
+      await remove(tag);
+      if (editing?.id === tag.id) setEditing(null);
+      if (tags.length <= 1) setManage(false);
+    } catch (issue) { setStatus(issue.message); }
+    finally { setBusy(false); }
+  }
+  async function saveEdit() {
+    if (!editing?.name?.trim() || busy || !update) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      await update(editing.id, drinkPreset(editing));
+      setEditing(null);
+      setStatus(tr(`Updated ${editing.name}.`, `已更新「${editing.name}」。`));
     } catch (issue) { setStatus(issue.message); }
     finally { setBusy(false); }
   }
   return <section className="stack shortcuts">
     <div className="row"><h3>{tr('My drinks', '常用饮品')}</h3>
-      {remove && <button className="text" disabled={busy} onClick={() => { setStatus(''); setManage(!manage); }}>
-        {manage ? tr('Done', '完成') : tr('Manage', '管理')}</button>}</div>
-    <div className="columns">{tags.map(tag => {
-      const { kcal, caffeine } = intake(tag);
-      const details = [tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')];
-      if (kcal != null) details.push(tr(`${number(kcal)} kcal`, `${number(kcal)} 千卡`));
-      if (caffeine != null) details.push(tr(`${number(caffeine)} mg caffeine`, `咖啡因 ${number(caffeine)} mg`));
-      return <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
-        <Coffee size={20} /><span>{tag.name}<small>{manage ? tr('Remove shortcut', '移除快捷按钮') : details.join(' · ')}</small></span>
-        {manage ? <X size={16} /> : <Plus size={16} />}
-      </button>;
-    })}</div>
+      <div className="row">
+        {onAdd && !tags?.length && <button className="text" disabled={busy} onClick={onAdd}><Plus size={15} />{tr('New shortcut', '新建常用饮品')}</button>}
+        {remove && tags?.length > 0 && <button className="text" disabled={busy} onClick={() => { setStatus(''); setEditing(null); setManage(!manage); }}>
+          {manage ? tr('Done', '完成') : tr('Manage', '管理')}</button>}
+      </div>
+    </div>
+    {editing ? (
+      <div className="sheet stack">
+        <ItemInputs item={editing} change={setEditing} />
+        <div className="chips">
+          <button type="button" disabled={busy} onClick={() => setEditing(null)}>{tr('Cancel', '取消')}</button>
+          <button type="button" className="primary" disabled={busy || !editing.name?.trim()} onClick={saveEdit}>{tr('Save shortcut', '保存修改')}</button>
+        </div>
+      </div>
+    ) : (
+      <>
+        {tags?.length > 0 && <div className={manage ? 'stack' : 'columns'}>{tags.map(tag => {
+          const { kcal, caffeine } = intake(tag);
+          const details = [tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')];
+          if (kcal != null) details.push(tr(`${number(kcal)} kcal`, `${number(kcal)} 千卡`));
+          if (caffeine != null) details.push(tr(`${number(caffeine)} mg caffeine`, `咖啡因 ${number(caffeine)} mg`));
+          if (manage) {
+            return <div key={tag.id} className="shortcut-manage-row row">
+              <span className="shortcut-manage-name"><strong>{tag.name}</strong><small>{details.join(' · ')}</small></span>
+              <span className="row">
+                {update && <button type="button" className="text" disabled={busy} onClick={() => setEditing({ ...tag, consumed: tag.served ?? tag.consumed })}><Pencil size={15} />{tr('Edit', '编辑')}</button>}
+                <button type="button" className="text" disabled={busy} onClick={() => removeOne(tag)}><X size={15} />{tr('Remove', '删除')}</button>
+              </span>
+            </div>;
+          }
+          return <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
+            <Coffee size={20} /><span>{tag.name}<small>{details.join(' · ')}</small></span>
+            <Plus size={16} />
+          </button>;
+        })}</div>}
+        {manage && onAdd && <button type="button" className="secondary" disabled={busy} onClick={onAdd}><Plus size={16} />{tr('Add shortcut manually', '手动新建常用饮品')}</button>}
+      </>
+    )}
     {status && <p role="status" className="muted">{status}</p>}
   </section>;
 }
 
-export function Drinks({ back, open, ask, sports, water, tags, log, remove }) {
+export function Drinks({ back, open, ask, sports, water, tags, log, remove, updateTag, addTag }) {
   const { lang, tr } = useI18n();
   return <section className="screen drinks">
     <Top title={tr('Log a drink', '记饮品')} back={back} />
@@ -65,7 +109,7 @@ export function Drinks({ back, open, ask, sports, water, tags, log, remove }) {
       tr('Save shortcut', '存常用按钮'),
       tr('Caffeine check', '查品牌咖啡因'),
     ]}>{tr('Describe a drink, save a 1-tap shortcut, or ask about caffeine.', '说说喝了什么、创建常用快捷按钮，或查咖啡因。')}</AskEntry>
-    <DrinkShortcuts tags={tags} log={log} remove={remove} />
+    <DrinkShortcuts tags={tags} log={log} remove={remove} update={updateTag} onAdd={addTag} />
     <div className="row drink-links">
       <button className="text" onClick={water}><Droplet size={17} />{tr('Water', '记白水')}</button>
       <button className="text" onClick={() => open('manual')}>{tr('Drink list & manual entry', '饮品库与手动记录')}</button>

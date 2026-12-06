@@ -309,6 +309,12 @@ export function Journal({ account, signOut, offline }) {
     const others = (settings.tags ?? []).filter(t => t.name !== tag.name || t.served !== tag.served);
     await changeSettings({ ...settings, tags: [tag, ...others] });
   }
+  async function updateTag(oldId, nextTag) {
+    await changeSettings({
+      ...settings,
+      tags: (settings.tags ?? []).map(t => (t.id === oldId ? { ...nextTag, id: oldId } : t)),
+    });
+  }
   async function removeTag(tag) {
     if (!window.confirm(tr(`Remove the shortcut for ${tag.name}?`, `移除「${tag.name}」快捷按钮？`))) return;
     await changeSettings({ ...settings, tags: settings.tags.filter(t => t.id !== tag.id) });
@@ -385,10 +391,17 @@ export function Journal({ account, signOut, offline }) {
       } else if (page.type === 'drinks') {
         screen = <Drinks back={close} open={path => editor(path, 'drink')} water={() => push({ type: 'water' })}
           ask={() => askFrom('drink')} sports={kind => push({ type: 'sports', kind })}
-          tags={settings.tags} log={logDrink} remove={removeTag} />;
+          tags={settings.tags} log={logDrink} remove={removeTag} updateTag={updateTag}
+          addTag={() => editor('manual', 'drink', { asPreset: true })} />;
       } else if (page.type === 'editor') {
         const { entry } = page;
         screen = <RecordEditor entry={entry} day={entry.day} config={signedConfig} tags={settings.tags ?? []} onClose={close}
+          onSavePreset={async item => {
+            await remember(item);
+            if (draft?.id === entry.id) await changeDraft(null, entry);
+            setNotice(tr(`Added ${item.name} to My drinks.`, `已将「${item.name}」存为常用饮品。`));
+            close();
+          }}
           onDraft={value => changeDraft(value, { path: entry.path, kind: entry.kind, id: entry.id, day: entry.day })
             .catch(() => setNotice(tr('Could not save draft.', '草稿未能保存。')))}
           onSave={async next => {
@@ -418,13 +431,25 @@ export function Journal({ account, signOut, offline }) {
           ask={(skill, editPortion) => push({ type: 'ask', id: record.id, skill, editPortion })}
           remove={async () => { if (await forget(record)) close(); }} />;
       } else if (page.type === 'ask' && (page.view || page.preview || record)) {
-        screen = <Conversation initial={record ?? page.preview} draft={!!page.preview} today={todayCaffeine} config={signedConfig}
-          account={account} view={page.view ?? 'meal'} day={day} rows={rows} settings={settings}
+        const entryDay = record?.day ?? page.preview?.day ?? day;
+        const dayRowsForAsk = records.filter(value => value.day === entryDay);
+        const dayCaffeineForAsk = summarize(dayRowsForAsk.filter(value => !value.pending)).caffeine;
+        screen = <Conversation initial={record ?? page.preview} draft={!!page.preview} today={todayCaffeine} dayCaffeine={dayCaffeineForAsk}
+          config={signedConfig} account={account} view={page.view ?? 'meal'} day={entryDay} todayDay={localDay()}
+          rows={dayRowsForAsk} allRecords={records} settings={settings}
           skill={page.skill} editPortion={page.editPortion} back={close} onLog={logItems} onPreset={remember} onEdit={editItem}
-          save={page.apply ?? persist} onConfirmPending={async next => {
+          onDeleteEntry={async target => {
+            if (await forget(target, false)) setPages(current => current.slice(0, Math.max(0, current.length - 2)));
+          }}
+          onSaveSupplementPreset={(kind, recipe) => changeSettings({ ...settings, sports: { ...settings.sports, [kind]: recipe } })}
+          onOpenCapture={(path, presetName, asPreset) => editor(path, 'drink', {
+            asPreset,
+            draft: presetName ? { note: presetName, title: presetName } : undefined,
+          })}
+          save={page.apply ?? persist} onConfirmPending={async (next, shouldClose = true) => {
             await persist({ ...next, pending: false, remindAt: null });
             if (next.remindAt) await cancelPush(next).catch(() => {});
-            setPages(current => current.slice(0, -2));
+            if (shouldClose) setPages(current => current.slice(0, -2));
           }}>
           {page.view === 'day' && <DailyOverview day={day} rows={rows} settings={settings}
             showChart={page.showChart} onCaffeine={() => push({ type: 'caffeine' })} />}

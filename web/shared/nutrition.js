@@ -16,6 +16,7 @@ export const recordItems = record => record.items?.length ? record.items : [reco
 export const amountUnit = item => item.unit ?? (['drink', 'water'].includes(item.kind) ? 'mL' : 'g');
 export const amount = value => value === '' || value == null ? null : Number(value);
 export const validAmount = n => Number.isFinite(n) && n >= 0 && n <= 100_000;
+export const roundAmount = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : n);
 
 export function intake(item, consumed = item.consumed) {
   const reference = item.nutritionBasis ?? item.served;
@@ -121,12 +122,15 @@ export function proposedChange(question, item) {
     consumed = served / 2;
   }
   if (measured) {
-    consumed = Number(measured[1]);
-    if (measured[2]) served = consumed + Number(measured[2]);
+    consumed = roundAmount(Number(measured[1]));
+    if (measured[2]) served = roundAmount(consumed + Number(measured[2]));
   }
-  if (leftoverOnly && validAmount(served)) consumed = served - Number(leftoverOnly[1]);
-  if (!validAmount(consumed) || (served != null && (!validAmount(served) ||
-      !['water', 'supplement'].includes(item.kind) && consumed > served))) return null;
-  return { ...item, served: item.kind === 'water' ? consumed : served,
+  if (leftoverOnly && validAmount(served)) consumed = roundAmount(served - Number(leftoverOnly[1]));
+  if (validAmount(consumed)) consumed = roundAmount(consumed);
+  if (!validAmount(consumed)) return null;
+  const nextServed = item.kind === 'water'
+    ? consumed
+    : (served != null && validAmount(served) ? Math.max(served, consumed) : served);
+  return { ...item, served: nextServed,
     consumed, servingFraction: null, nutritionBasis: item.nutritionBasis ?? item.served };
 }

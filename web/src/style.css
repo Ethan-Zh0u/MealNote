@@ -622,6 +622,70 @@ body:has(.viewfinder[open]) { overflow: hidden; }
 .chat-composer .row { flex-wrap: nowrap; }
 .chat-composer textarea { min-height: 3rem; resize: none; }
 .chat-turn, .chat-log { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.detail-ask-head { display: grid; gap: .25rem; }
+.context-strip { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .5rem; }
+.bubble-lines { display: grid; gap: .42rem; }
+.bubble-lines p { margin: 0; }
+.bubble-list { margin: 0; padding-inline-start: 1.15rem; display: grid; gap: .25rem; }
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .14rem .55rem;
+  border-radius: 2rem;
+  font-size: .78rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+.tier-badge.tone-verified { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.tier-badge.tone-reference { background: var(--clay-wash); border-color: rgba(166, 61, 34, .35); color: var(--clay-deep); }
+.step-badge {
+  font-size: .8rem;
+  color: var(--clay-deep);
+  background: var(--clay-wash);
+  border: 1px solid rgba(166, 61, 34, .28);
+  padding: .15rem .55rem;
+  border-radius: 2rem;
+  white-space: nowrap;
+}
+.macro-strip { display: flex; flex-wrap: wrap; gap: .35rem; }
+.macro-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .3rem;
+  padding: .22rem .55rem;
+  border-radius: .65rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+.macro-pill small { font-size: .78rem; color: var(--ink-soft); }
+.macro-pill b { font-weight: 400; font-size: .9rem; color: var(--ink); }
+.diff-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+  padding: .45rem .65rem;
+  border-radius: .7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-size: .9rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.diff-row strong { font-weight: 700; color: var(--ink); }
+.action-chips button { min-height: 40px; }
+.shortcut-manage-row {
+  padding: .55rem .7rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: .9rem;
+  background: var(--sheet);
+}
+.shortcut-manage-name { display: grid; gap: .1rem; min-width: 0; }
+.shortcut-manage-name strong { font-weight: 400; font-size: .98rem; }
 .proposal, .detail-name, .conversation h3 { overflow-wrap: anywhere; }
 .proposal .stack { min-width: 0; }
 .journal:has(.screen) { padding-bottom: 0; }
