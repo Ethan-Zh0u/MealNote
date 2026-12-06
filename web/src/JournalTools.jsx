@@ -5,7 +5,7 @@ import { Capture } from './Capture.jsx';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
 import { applyPortion, supplementItem, supplementNames } from '../shared/journal-context.js';
 import { LabelEditor } from './RecordEditor.jsx';
-import { amount, fields, recordItems, summarize, validAmount, waterRange } from '../shared/nutrition.js';
+import { amount, fields, intake, recordItems, summarize, validAmount, waterRange } from '../shared/nutrition.js';
 import { parseSkill } from '../shared/skills.js';
 import audit from '../shared/portion-audit.json';
 import recipe from '../shared/recipe-question.json';
@@ -38,11 +38,16 @@ function DrinkShortcuts({ tags, log, remove }) {
     <div className="row"><h3>{tr('My drinks', '常用饮品')}</h3>
       {remove && <button className="text" disabled={busy} onClick={() => { setStatus(''); setManage(!manage); }}>
         {manage ? tr('Done', '完成') : tr('Manage', '管理')}</button>}</div>
-    <div className="columns">{tags.map(tag => <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
-      <Coffee size={20} /><span>{tag.name}<small>{manage ? tr('Remove shortcut', '移除快捷按钮') :
-        tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')}</small></span>
-      {manage ? <X size={16} /> : <Plus size={16} />}
-    </button>)}</div>
+    <div className="columns">{tags.map(tag => {
+      const { kcal, caffeine } = intake(tag);
+      const details = [tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')];
+      if (kcal != null) details.push(tr(`${number(kcal)} kcal`, `${number(kcal)} 千卡`));
+      if (caffeine != null) details.push(tr(`${number(caffeine)} mg caffeine`, `咖啡因 ${number(caffeine)} mg`));
+      return <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
+        <Coffee size={20} /><span>{tag.name}<small>{manage ? tr('Remove shortcut', '移除快捷按钮') : details.join(' · ')}</small></span>
+        {manage ? <X size={16} /> : <Plus size={16} />}
+      </button>;
+    })}</div>
     {status && <p role="status" className="muted">{status}</p>}
   </section>;
 }

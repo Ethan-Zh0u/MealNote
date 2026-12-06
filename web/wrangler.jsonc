@@ -16,8 +16,7 @@
     }
   ],
   "vars": {
-    "DEEPSEEK_MODEL": "deepseek-flash",
-    "AI_DAILY_LIMIT": "30"
+    "DEEPSEEK_MODEL": "deepseek-flash"
   },
   "observability": {
     "enabled": true,

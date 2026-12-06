@@ -146,6 +146,7 @@ function Details({ record, close, edit, ask, remove, skills }) {
       <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{portionText(item)}</span>}</div>
       <PortionRuler served={item.served} original={item.original?.served ?? null} consumed={item.consumed} unit={amountUnit(item)} />
       {item.kind === 'supplement' && <SupplementAmounts item={item} />}
+      {item.referenceRecipe && <Meta>{tr('Recommended order', '官网推荐点单')} · {item.referenceRecipe}</Meta>}
       <Sources links={item.sources} />
       {item.label && <Meta>{tr(`Nutrition label · per 100 ${item.label.basis}`, `包装标签 · 每 100 ${item.label.basis}`)}</Meta>}
     </div>)}
@@ -370,7 +371,7 @@ export function Journal({ account, signOut, offline }) {
           <button className="text" type="button" onClick={() => signOut().catch(error => setNotice(error.message))}><LogOut size={15} />{tr('Sign out', '退出登录')}</button>
         </div>
         <div className="chips home-footer-links">
-          <button type="button" onClick={() => push({ type: 'settings' })}>{tr('Connection & usage', '连接与用量')}</button>
+          <button type="button" onClick={() => push({ type: 'settings' })}>{tr('Settings', '设置')}</button>
           <button type="button" onClick={() => push({ type: 'skills' })}>{tr('Skill library', '技能库')}</button>
           <button type="button" onClick={() => push({ type: 'guide' })}>{tr('How to capture photos', '如何拍照识别')}</button>
         </div>
@@ -449,11 +450,10 @@ export function Journal({ account, signOut, offline }) {
         screen = <Skills custom={settings.skills ?? []} close={close} save={value => changeSettings({ ...settings, skills: value })} />;
       } else if (page.type === 'settings') {
         screen = <section className="screen">
-          <Top title={tr('Connection & usage', '连接与用量')} back={close} />
+          <Top title={tr('Settings', '设置')} back={close} />
           <div className="row"><span>{tr('Account', '账号')}</span><span>{account}</span></div>
           <div className="row"><span>{tr('Language', '界面语言')}</span><button className="text" type="button" onClick={toggleLang}>{lang === 'en' ? 'English (switch to 中文)' : '中文 (switch to English)'}</button></div>
           <div className="row"><span>DeepSeek</span><span>{signedConfig.ai ? tr('Connected', '已连接') : tr('Off', '未开启')}</span></div>
-          {signedConfig.ai && <div className="row"><span>{tr("Today's server calls", '服务器今日用量')}</span><span>{signedConfig.callsUsed} / {signedConfig.dailyLimit}</span></div>}
           <div className="row"><span>{tr('Web notifications', '网页通知')}</span><span>{signedConfig.pushKey ? tr('Available', '可开启') : tr('Off', '未开启')}</span></div>
           {signedConfig.pushKey && <button className="secondary" onClick={() => notificationSubscription(signedConfig.pushKey)
             .then(() => setNotice(tr('Notifications enabled.', '已开启提醒。'))).catch(error => setNotice(error.message))}>{tr('Enable notifications', '开启通知')}</button>}

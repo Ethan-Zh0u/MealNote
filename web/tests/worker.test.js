@@ -5,9 +5,9 @@ import worker from '../worker/index.js';
 function createMemoryD1() {
   const users = new Map();
   const revoked = new Map();
-  const usage = new Map();
   return {
     prepare(sql) {
+      assert.match(sql, /\b(?:journal_users|revoked_sessions)\b/);
       return {
         bind(...args) {
           return {
@@ -19,9 +19,6 @@ function createMemoryD1() {
               if (sql.includes('FROM revoked_sessions')) {
                 const exp = revoked.get(args[0]);
                 return exp && exp > args[1] ? { 1: 1 } : null;
-              }
-              if (sql.includes('FROM ai_usage')) {
-                return usage.has(args[0]) ? { count: usage.get(args[0]) } : null;
               }
               return null;
             },
@@ -36,16 +33,6 @@ function createMemoryD1() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('DELETE FROM revoked_sessions')) return { meta: { changes: 0 } };
-              if (sql.includes('INSERT OR IGNORE INTO ai_usage')) {
-                if (!usage.has(args[0])) usage.set(args[0], 0);
-                return { meta: { changes: 1 } };
-              }
-              if (sql.includes('UPDATE ai_usage')) {
-                const current = usage.get(args[0]) ?? 0;
-                if (current >= args[1]) return { meta: { changes: 0 } };
-                usage.set(args[0], current + 1);
-                return { meta: { changes: 1 } };
-              }
               return { meta: { changes: 0 } };
             },
           };
@@ -55,14 +42,23 @@ function createMemoryD1() {
   };
 }
 
-test('Cloudflare Worker serves assets, auth, and D1 session revocation', async () => {
+test('Cloudflare Worker authenticates and processes AI calls without an app quota', async t => {
   const env = {
     DB: createMemoryD1(),
     ASSETS: { fetch: async () => new Response('<html>OK</html>', { status: 200 }) },
     SESSION_SECRET: 'a'.repeat(64),
     JOURNAL_INVITE_CODE: 'test-invite-1234',
-    AI_DAILY_LIMIT: '30',
+    DEEPSEEK_API_KEY: 'mock-key',
   };
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    assert.equal(url, 'https://api.deepseek.com/chat/completions');
+    calls++;
+    const prompt = JSON.parse(request.body).messages[0].content;
+    const result = prompt.startsWith('Classify') ? { route: 'unrelated' }
+      : { items: [{ name: 'Test tea', served: 150 }] };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
+  });
 
   const home = await worker.fetch(new Request('https://fittwin.example/'), env);
   assert.equal(home.status, 200);
@@ -87,6 +83,17 @@ test('Cloudflare Worker serves assets, auth, and D1 session revocation', async (
   const sess = await worker.fetch(new Request('https://fittwin.example/api/auth/session', { headers: { Cookie: cookie } }), env);
   assert.equal(sess.status, 200);
   assert.equal((await sess.json()).username, 'alice');
+  const config = await worker.fetch(new Request('https://fittwin.example/api/config', { headers: { Cookie: cookie } }), env);
+  assert.deepEqual(await config.json(), { ai: true, questions: true, pushKey: '' });
+  for (let i = 0; i < 31; i++) {
+    const route = i % 2 ? 'ask' : 'estimate';
+    const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'drink', note: 'Test tea', source: 'text' };
+    const result = await worker.fetch(new Request(`https://fittwin.example/api/${route}`, {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }), env);
+    assert.equal(result.status, 200);
+  }
+  assert.equal(calls, 31);
 
   const out = await worker.fetch(new Request('https://fittwin.example/api/auth/logout', { method: 'POST', headers: { Cookie: cookie } }), env);
   assert.equal(out.status, 204);

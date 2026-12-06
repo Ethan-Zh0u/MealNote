@@ -29,7 +29,7 @@ Android (Chrome or Edge):
 1. Open https://fittwin-journal.fittwin-mealnote.workers.dev in Chrome or Edge (with a VPN or proxy enabled if needed) and wait until the page renders.
 2. Open the browser menu (the three-dot button in the top-right corner).
 3. Select Install app or Add to Home screen and confirm.
-4. Once signed in, you can also scroll to the bottom of the home screen, open **Connection & usage**, and select **Install web app**.
+4. Once signed in, scroll to the bottom of the home screen, open **Settings**, and select **Install web app**.
 
 Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require an internet connection (and a VPN or proxy where `*.workers.dev` is blocked).
 
@@ -65,4 +65,4 @@ Under **Drinks**, choose **Protein powder**, **Creatine** or **Energy gel**. You
 
 The home chart shows protein, carbs, fat and fiber. Open **Daily nutrition** for the full chart and tap the caffeine bar to see its sources. A dash means the value is unknown. An asterisk marks a subtotal that covers only some items.
 
-To sign out, scroll to the bottom of the home screen and choose **Sign out** beside your account name (or open **Connection & usage**).
+To sign out, scroll to the bottom of the home screen and choose **Sign out** beside your account name or in **Settings**.

@@ -308,13 +308,18 @@ export function Conversation({ initial, today, config, save, back, skill: rawSki
     </div>
     {preview && <div className="sheet stack proposal">
       <p className="bubble user-message">{preview.question}</p>
-      {preview.items.map(item => <div className="stack" key={item.id}>
-        <h3>{item.name} · {portionText(item)}</h3>
-        {intake(item).kcal != null && <Meta>{tr('Energy', '热量')} {number(intake(item).kcal)} {nutrientUnit('kcal', lang)}</Meta>}
-        {item.kind === 'supplement' && <SupplementAmounts item={item} />}
-        {item.kind === 'drink' && item.consumed == null && <Meta>{tr('Volume unknown', '容量未知')}</Meta>}
-        <Sources links={item.sources} />
-      </div>)}
+      {preview.items.map(item => {
+        const { kcal, caffeine } = intake(item);
+        return <div className="stack" key={item.id}>
+          <h3>{item.name} · {portionText(item)}</h3>
+          {item.referenceRecipe && <Meta>{tr('Recommended order', '官网推荐点单')} · {item.referenceRecipe}</Meta>}
+          {kcal != null && <Meta>{tr('Energy', '热量')} {number(kcal)} {nutrientUnit('kcal', lang)}</Meta>}
+          {item.kind === 'supplement' && <SupplementAmounts item={item} />}
+          {item.kind === 'drink' && caffeine != null && <Meta>{tr('Caffeine', '咖啡因')} {number(caffeine)} mg</Meta>}
+          {item.kind === 'drink' && item.consumed == null && <Meta>{tr('Volume unknown', '容量未知')}</Meta>}
+          {item.sources?.length > 0 && <><Meta>{tr('Web sources', '网页来源')}</Meta><Sources links={item.sources} /></>}
+        </div>;
+      })}
       {supplement && <Disclosure title={tr('Edit portion & nutrition', '补填份量和营养')}>
         <ItemInputs item={supplement} fixedServing change={item => {
           if (!busy && !saving) setPreview(current => ({ ...current, items: [item] }));
@@ -323,7 +328,9 @@ export function Conversation({ initial, today, config, save, back, skill: rawSki
       {preview.type === 'preset' && <Meta>{tr('This creates a one-drink button in Drinks and Water.', '会在饮品和饮水页创建一键记录按钮。')}</Meta>}
       {preview.uncertainties?.[0] && <Meta>{preview.uncertainties[0]}</Meta>}
       <button className="primary" disabled={busy || saving || invalidSupplement} onClick={() => confirm(preview.type)}>
-        <Check size={17} />{portionOnly ? tr('Save portion only', '只记录份量') : labels[preview.type]}
+        <Check size={17} />{portionOnly ? tr('Save portion only', '只记录份量')
+          : preview.type === 'preset' && preview.items[0].referenceRecipe
+            ? tr('Save this order as a shortcut', '按此规格存为常用') : labels[preview.type]}
       </button>
       <div className="row"><button className="text" disabled={busy || saving} onClick={() => setPreview(null)}>{tr('Discard', '放弃')}</button>
         {preview.type === 'log' && !preview.shortcutSaved && preview.items.length === 1 && preview.items[0].kind === 'drink' &&

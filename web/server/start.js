@@ -10,8 +10,6 @@ const origin = env.JOURNAL_ORIGIN ? new URL(env.JOURNAL_ORIGIN).origin : '';
 if (origin && (!origin.startsWith('https://') || (env.JOURNAL_INVITE_CODE?.length ?? 0) < 12)) {
   throw new Error('Set an HTTPS JOURNAL_ORIGIN and a JOURNAL_INVITE_CODE of at least 12 characters.');
 }
-const aiLimit = Number(env.AI_DAILY_LIMIT || 30);
-if (!Number.isSafeInteger(aiLimit) || aiLimit < 0) throw new Error('AI_DAILY_LIMIT must be a nonnegative integer.');
 const vapid = env.VAPID_SUBJECT && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY;
 if (vapid) webPush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
 const accounts = await openAccounts(env.DATABASE_URL);
@@ -23,7 +21,7 @@ const app = createJournal({
     TTL: 600, timeout: 8_000, topic: payload.tag.replace(/[^a-z0-9-]/gi, '').slice(-32),
   }) : null,
   estimate: ai?.estimate, ask: ai?.ask,
-  aiLimit, reminderPath: fileURLToPath(new URL('../data/reminders.json', import.meta.url)),
+  reminderPath: fileURLToPath(new URL('../data/reminders.json', import.meta.url)),
   dist: fileURLToPath(new URL('../dist', import.meta.url)),
 });
 

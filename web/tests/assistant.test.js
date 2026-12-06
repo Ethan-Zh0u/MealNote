@@ -353,7 +353,35 @@ test('a sample branded recipe does not populate the shortcut nutrition when the 
   const result = await resolveAction(reply, byId, () => assert.fail('Expected the branded estimate from /ask'));
   assert.equal(result.type, 'preset');
   assert.equal(intake(result.items[0]).caffeine, null);
-  assert.match(result.uncertainties[0], /未查到对应产品的营养标签/);
+  assert.match(result.uncertainties[0], /已联网查询，暂未核实/);
+});
+
+test('a named shortcut can refresh an empty tag and save the published order without guessing drink volume', async () => {
+  const name = '瑞幸大杯美式';
+  const referenceRecipe = '大杯冰饮、埃塞金烘、默认浓度、不另外加糖、无奶';
+  const source = { title: '标准美式', url: 'https://www.lkcoffee.com/products/americanos/americano' };
+  const { ai, calls } = mockAI([
+    { route: 'preset', id: 'preset-1', description: name },
+    { publicProduct: name, items: [] },
+    { results: [{ ...source, summary: `${referenceRecipe}，11 kcal/杯，咖啡因 164.3 mg/杯。450 mL 是杯体容量。` }] },
+    { items: [{ name, served: null, nutrition: { kcal: 11, caffeine: 164.3 },
+      sourceMatch: 'recommended', referenceRecipe, sourceIds: ['web-source-1'] }] },
+  ]);
+  const settings = { tags: [{ id: 'empty', kind: 'drink', name, served: null, nutrition: {} }] };
+  const { facts, byId } = journalContext({ day, records: [], view: 'drink', settings });
+  const reply = await ai.ask({ question: '帮我加一个瑞幸大杯美式的快捷按钮。', facts, history: [] });
+  const result = await resolveAction(reply, byId, () => assert.fail('The shortcut lookup belongs to Ask AI'), settings, 'zh');
+  assert.equal(calls[2].path, '/v1/tools/search');
+  assert.match(calls[3].req.messages[0].content, /new drink shortcut/);
+  assert.equal(result.type, 'preset');
+  const tag = drinkPreset(result.items[0]);
+  assert.equal(tag.referenceRecipe, referenceRecipe);
+  assert.deepEqual(tag.sources, [source]);
+  assert.equal(tag.served, null);
+  const logged = intake(drinkPreset(tag));
+  assert.equal(logged.kcal, 11);
+  assert.equal(logged.caffeine, 164.3);
+  assert.equal(logged.fluid, null);
 });
 
 test('hypotheticals use nutrition advice with chat history even if the classifier suggests a correction', async () => {

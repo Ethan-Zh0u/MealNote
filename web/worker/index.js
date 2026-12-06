@@ -139,25 +139,6 @@ function validateCredentials(body, request) {
   return { username, password };
 }
 
-async function getDailyUsage(env) {
-  const today = new Date().toISOString().slice(0, 10);
-  const row = await env.DB.prepare('SELECT count FROM ai_usage WHERE day = ?').bind(today).first();
-  return { today, count: row?.count ?? 0 };
-}
-
-async function spendBudget(env, dailyLimit) {
-  const today = new Date().toISOString().slice(0, 10);
-  await env.DB.prepare('INSERT OR IGNORE INTO ai_usage (day, count) VALUES (?, 0)').bind(today).run();
-  const updated = await env.DB.prepare('UPDATE ai_usage SET count = count + 1 WHERE day = ? AND count < ?')
-    .bind(today, dailyLimit)
-    .run();
-  if (!updated.meta?.changes) {
-    const err = new Error('limit');
-    err.status = 429;
-    throw err;
-  }
-}
-
 async function readJsonBody(request) {
   const length = Number(request.headers.get('content-length') || 0);
   if (length > 8 * 1024 * 1024) {
@@ -193,7 +174,6 @@ export default {
       }
     }
 
-    const dailyLimit = Number(env.AI_DAILY_LIMIT || 30);
     const ai = createMealAI({ key: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL || 'deepseek-flash' });
 
     try {
@@ -258,13 +238,10 @@ export default {
       }
 
       if (request.method === 'GET' && url.pathname === '/api/config') {
-        const { count } = await getDailyUsage(env);
         return jsonResponse({
           ai: Boolean(ai),
           questions: Boolean(ai),
           pushKey: '',
-          callsUsed: count,
-          dailyLimit,
         });
       }
 
@@ -285,15 +262,9 @@ export default {
           return jsonResponse({ error: msg(request, 'Select a photo or describe the food and portion.', '请选照片，或描述食物与份量。') }, 400);
         }
         try {
-          await spendBudget(env, dailyLimit);
-          const result = await ai.estimate({
-            kind, note, photos, source, lang: isZh(request) ? 'zh' : 'en', spend: () => spendBudget(env, dailyLimit),
-          });
+          const result = await ai.estimate({ kind, note, photos, source, lang: isZh(request) ? 'zh' : 'en' });
           return jsonResponse(Array.isArray(result) ? { items: result } : result);
-        } catch (error) {
-          if (error.status === 429) {
-            return jsonResponse({ error: msg(request, "Today's AI limit has been reached. You can still log manually and view entries.", '今天的 AI 试用额度已用完，可以继续手记和查看记录。') }, 429);
-          }
+        } catch {
           return jsonResponse({ error: msg(request, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') }, 502);
         }
       }
@@ -315,15 +286,9 @@ export default {
           return jsonResponse({ error: msg(request, 'Check the question and selected meal.', '请检查问题和所选餐食。') }, 400);
         }
         try {
-          const result = await ai.ask({
-            question, facts, history, skill, scope, lang: isZh(request) ? 'zh' : 'en',
-            spend: () => spendBudget(env, dailyLimit),
-          });
+          const result = await ai.ask({ question, facts, history, skill, scope, lang: isZh(request) ? 'zh' : 'en' });
           return jsonResponse(result);
-        } catch (error) {
-          if (error.status === 429) {
-            return jsonResponse({ error: msg(request, "Today's AI limit has been reached. You can still log manually and view entries.", '今天的 AI 试用额度已用完，可以继续手记和查看记录。') }, 429);
-          }
+        } catch {
           return jsonResponse({ error: msg(request, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') }, 502);
         }
       }

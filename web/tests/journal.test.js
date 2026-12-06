@@ -44,7 +44,8 @@ async function verifySession(t, accounts) {
   const pushed = [];
   const app = createJournal({
     accounts, sessionSecret: 'temporary-development-secret-for-tests',
-    invite: 'join-fittwin-test', estimate: async () => [{ name: 'Test meal' }], aiLimit: 1,
+    invite: 'join-fittwin-test', estimate: async () => [{ name: 'Test meal' }],
+    ask: async () => ({ answer: 'Test answer.' }),
     sendPush: async (subscription, payload) => pushed.push({ subscription, payload }),
     reminderDelay: 5,
   });
@@ -80,9 +81,12 @@ async function verifySession(t, accounts) {
   assert.equal(remembered.username, username);
   assert.ok(remembered.expires > Date.now());
   assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
-  const estimate = { method: 'POST', cookie, body: { kind: 'food', note: 'Test meal' } };
-  assert.equal((await request('/estimate', estimate)).status, 200);
-  assert.equal((await request('/estimate', estimate)).status, 429);
+  assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true });
+  for (let i = 0; i < 31; i++) {
+    const route = i % 2 ? '/ask' : '/estimate';
+    const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'food', note: 'Test meal' };
+    assert.equal((await request(route, { method: 'POST', cookie, body })).status, 200);
+  }
   assert.equal((await request('/entries', { method: 'POST', cookie, body: { meal: 'sample' } })).status, 404);
 
   const reminder = '/reminders/4d4ba8cf-2029-4469-9a2a-0816bad4f15c';

@@ -21,11 +21,10 @@ function validPush(subscription) {
   }
 }
 
-export function createJournal({ accounts, sessionSecret, origin = '', invite, estimate, ask, aiLimit = 30, pushKey, sendPush, reminderDelay = 20 * 60_000, reminderPath, dist }) {
+export function createJournal({ accounts, sessionSecret, origin = '', invite, estimate, ask, pushKey, sendPush, reminderDelay = 20 * 60_000, reminderPath, dist }) {
   const app = express();
   app.disable('x-powered-by');
   const pending = reminders(reminderPath, sendPush, reminderDelay);
-  const aiBudget = { day: '', count: 0 };
 
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -44,17 +43,8 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.use(express.json({ limit: '8mb' }));
   const authenticate = authRoutes(app, { accounts, sessionSecret, origin, invite });
-  app.get('/api/config', authenticate, (req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey, callsUsed: aiBudget.day === new Date().toISOString().slice(0, 10) ? aiBudget.count : 0, dailyLimit: aiLimit }));
-  function spend() {
-    const today = new Date().toISOString().slice(0, 10);
-    if (aiBudget.day !== today) Object.assign(aiBudget, { day: today, count: 0 });
-    if (aiBudget.count >= aiLimit) throw Object.assign(new Error('limit'), { status: 429 });
-    aiBudget.count++;
-  }
-  function modelFailure(error, req, res) {
-    if (error.status === 429) {
-      return res.status(429).json({ error: msg(req, "Today's AI limit has been reached. You can still log manually and view entries.", '今天的 AI 试用额度已用完，可以继续手记和查看记录。') });
-    }
+  app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey }));
+  function modelFailure(req, res) {
     return res.status(502).json({ error: msg(req, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') });
   }
   app.post('/api/estimate', authenticate, async (req, res) => {
@@ -68,11 +58,10 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
       return res.status(400).json({ error: msg(req, 'Select a photo or describe the food and portion.', '请选照片，或描述食物与份量。') });
     }
     try {
-      spend();
-      const result = await estimate({ kind, note, photos, source, spend, lang: isZh(req) ? 'zh' : 'en' });
+      const result = await estimate({ kind, note, photos, source, lang: isZh(req) ? 'zh' : 'en' });
       res.json(Array.isArray(result) ? { items: result } : result);
-    } catch (error) {
-      modelFailure(error, req, res);
+    } catch {
+      modelFailure(req, res);
     }
   });
   app.post('/api/ask', authenticate, async (req, res) => {
@@ -89,9 +78,9 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
       return res.status(400).json({ error: msg(req, 'Check the question and selected meal.', '请检查问题和所选餐食。') });
     }
     try {
-      res.json(await ask({ question, facts, history, skill, scope, spend, lang: isZh(req) ? 'zh' : 'en' }));
-    } catch (error) {
-      modelFailure(error, req, res);
+      res.json(await ask({ question, facts, history, skill, scope, lang: isZh(req) ? 'zh' : 'en' }));
+    } catch {
+      modelFailure(req, res);
     }
   });
   app.put('/api/reminders/:id', authenticate, (req, res) => {
