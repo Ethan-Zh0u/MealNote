@@ -1,53 +1,51 @@
-# FitTwin Food Journal for web
+# FitTwin Food Journal
 
-The mobile web app defaults to English and includes an in-app switch for Chinese. FitTwin opens on the date picker, weekly record strip, drink and supplement shortcuts, daily totals, water log and timeline. The bottom dock contains water shortcuts, **Snap food**, **Snap drink** and the **Manual** menu.
+FitTwin Food Journal (Meal Scan / Meal Note) is a mobile web app for logging daily meals, drinks, water, and sports supplements. You can snap a photo for an AI estimate, scan a nutrition label on your phone, or type entries by hand. The interface defaults to English and includes a language switch at the top for Chinese.
 
-- **Food and drinks.** Take one photo, capture two angles or scan a nutrition label. Review, crop or rotate pictures before sending the selection for analysis. Use the food catalogue, drink tags or a custom entry to log manually. A meal can contain several items and drinks.
-- **Review and questions.** Confirm which items you had and how much, then save. Ask AI from the estimate or the saved meal. The app calculates simple facts locally, previews portion changes before saving, and keeps each meal's conversation on the device. For open questions, DeepSeek classifies, drafts and checks the response. The skill library accepts JSON skills and shows their input scope before running.
-- **Water, drinks and supplements.** Use quick amounts, undo, water history, a custom goal or a photo volume estimate. Confirm how much of a pending drink you had before it enters daily totals. Protein powder, creatine and energy gel support serving units, label values and saved presets.
-- **Daily review.** View nutrient totals, coverage and advice. What If compares the selected day's records with a portion scenario without saving it.
+## Try it on your phone
 
-PostgreSQL has a `journal_users` table with `username` and `password_hash`. A signed HTTP-only cookie remembers this browser or installed app for 30 days. Signing out clears the cookie and ends its session on the running server. Keep `SESSION_SECRET` stable across restarts.
+A live instance is running on Ethan's Mac through Tailscale Funnel:
 
-IndexedDB stores records, estimates, drafts, settings and photos for each user on the current device. Signing out leaves these records on this device. Opening the same account on a different device starts with that device's journal. After the first online sign-in and page load, the installed app can open the cached interface and show or edit the local journal offline. DeepSeek and new remote reminders require a connection.
+- URL: https://ethan-zhous-macbook-pro.tail681937.ts.net
+- Invite code: `D31-l6tabO07PtVnq9cu`
 
-The browser processes label OCR on the device. The first use downloads the bundled Chinese and English recognition files from the journal server. When users choose AI estimation or ask an open question, the backend forwards the selected photos or text. Ask AI sends the facts for one meal. The daily AI suggestion sends the recorded totals and coverage. The backend does not save meal content in PostgreSQL.
+Open the link in your phone browser, select Create account, enter the invite code, and pick your own username and password. Each person gets a separate account. Your meal records and photos stay on your own device; the server does not store them.
 
-## Windows
+To use it like a regular app, add it to your home screen:
 
-1. Install [Node.js 24 LTS](https://nodejs.org/en/download/) and [PostgreSQL](https://www.postgresql.org/download/windows/). In pgAdmin or psql, create a login named `journal` and an empty database named `fittwin_journal` owned by that login.
-2. In PowerShell, change to the `web` directory inside MealScan. Copy the configuration template and install the packages.
+- iPhone (Safari): tap Share, then select Add to Home Screen.
+- Android (Chrome): open the browser menu, then select Install app or Add to Home screen.
 
-   ```powershell
-   Copy-Item .env.example .env
-   npm.cmd ci
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-   ```
+Because the service runs on Ethan's personal Mac, it is available while that Mac is awake and online. If the link does not open, ping Ethan in the WeChat group since the Mac might be asleep or shut down. Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require a connection.
 
-3. Set `DATABASE_URL` in `.env`. URL-encode any special characters in the database password. Paste the generated value into `SESSION_SECRET`. Add `DEEPSEEK_API_KEY` if the team needs estimates. The browser uses the backend for model requests.
-4. Build and start the app.
+## Main features
 
-   ```powershell
-   npm.cmd run build
-   npm.cmd start
-   ```
+### Food and drink capture
 
-5. Open [http://localhost:8787](http://localhost:8787). Register one account and check that a saved record remains after signing out and signing back in.
+Use Snap food or Snap drink at the bottom of the screen to take one photo, capture two angles (overhead and side), or scan a nutrition label. You can crop or rotate photos before sending them for estimation. If you prefer manual logging, open Manual to pick from the built-in food and drink presets, search by English or Chinese name, or type your own entry. A single meal can hold several foods and drinks.
 
-Run the same `npm ci`, `npm run build` and `npm start` commands on macOS. Use `cp .env.example .env` for the configuration file.
+### Portion review and Ask AI
 
-## Share with teammates
+After an estimate comes back, check what you ate and adjust the portion before saving. From any saved meal or estimate preview, open Ask AI to check recorded nutrients, ask follow-up questions about that meal, or type a portion update such as "I ate 150 g" to preview the new numbers before saving. You can also run built-in or custom JSON skills from the meal breakdown.
 
-Point a named [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/) from your public hostname to `http://127.0.0.1:8787`. Set `JOURNAL_ORIGIN` to that HTTPS origin and `JOURNAL_INVITE_CODE` to a shared registration code of at least 12 characters, then restart the server. Share the URL and invite code. Each teammate creates a separate username and password. The Windows computer, PostgreSQL, the Node process and the tunnel need to stay running. For unattended use, configure the Node process and tunnel to start when Windows starts, and keep the computer awake.
+### Water, pending drinks, and supplements
 
-## Install on a phone
+The bottom bar gives quick buttons to add water and undo the last entry. Open the water card to view daily history, set a goal based on body weight, or estimate bottle volume from a photo.
 
-On iPhone, open the HTTPS link in Safari, select **Add to Home Screen** in the share menu and open FitTwin from the icon. In Chrome on Android, open the browser menu and select **Install app** or **Add to Home screen**.
+When you start a drink and do not know yet how much you will finish, choose "Just started, ask in 20 min." It moves to Pending drinks so it does not skew your daily totals until you confirm the amount. Protein powder, creatine, and energy gel shortcuts at the top support serving units, package labels, and saved presets.
 
-To enable drink notifications, run `npm.cmd run push:keys` once and copy the generated key pair into `.env`. Set `VAPID_SUBJECT` to a contact URI such as `mailto:you@example.com`. Allow notifications in the installed app. Use **Just started, ask in 20 min** to save a pending drink and schedule a push. Confirm or postpone it from **Pending drinks**. The server keeps pending delivery times and push subscriptions in `data/reminders.json` so a process restart can resume scheduled delivery. Drink names and nutrition values stay in the on-device journal.
+## Daily nutrition summary and tips
 
-## Verify
+The home screen shows your recorded calories and a bar breakdown for protein, carbs, fat, sugar, fiber, sodium, and caffeine. If an entry has unknown nutrition fields, the summary marks it as partial instead of filling in guesses.
 
-Run `npm test` for record isolation, portion changes, labels, meal answers, accounts and reminder routing. Set `TEST_DATABASE_URL` to an empty test database to exercise registration and login against PostgreSQL.
+Open Details & tips to see the full nutrient list, caffeine sources, and daily suggestions based on what you logged so far. You can also send that day's recorded totals to AI for a practical next-meal idea.
 
-The browser camera checks brightness, sharpness and frame movement before saving a picture. It uses on-screen angle guidance for the second view, while the iPhone build uses ARKit pose data. Verify camera permission, installation, offline reopening and lock-screen delivery on the final HTTPS domain with iPhone and Android devices.
+## Planning with What If
+
+Open What If from the top bar, from a saved meal, or from an estimate preview before saving. It places your current day's totals (column A) side by side with a hypothetical change (column B) and shows the difference across calories, protein, sugar, caffeine, and fluid.
+
+You can test skipping an item, eating half or double a portion, entering a custom percentage, or adding a recent meal or pending drink. Nothing in What If modifies your saved journal, so you can try different options before deciding what to eat or drink next.
+
+## Running your own copy
+
+If you want to run the app locally or deploy it on Windows, see `.env.example` for configuration keys and `deploy/windows/README.md` for the Windows setup and auto-update scripts.
