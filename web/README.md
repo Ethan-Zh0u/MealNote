@@ -4,9 +4,9 @@ FitTwin Food Journal (Meal Scan / Meal Note) is a mobile web app for logging dai
 
 ## Try it on your phone
 
-A live instance is running on Ethan's Mac through Tailscale Funnel:
+The app is deployed on Cloudflare Workers and runs online around the clock:
 
-- URL: https://ethan-zhous-macbook-pro.tail681937.ts.net
+- URL: https://fittwin-journal.fittwin-mealnote.workers.dev
 - Invite code: `D31-l6tabO07PtVnq9cu`
 
 Open the link in your phone browser, select Create account, enter the invite code, and pick your own username and password. Each person gets a separate account. Your meal records and photos stay on your own device; the server does not store them.
@@ -16,7 +16,7 @@ To use it like a regular app, add it to your home screen:
 - iPhone (Safari): tap Share, then select Add to Home Screen.
 - Android (Chrome): open the browser menu, then select Install app or Add to Home screen.
 
-Because the service runs on Ethan's personal Mac, it is available while that Mac is awake and online. If the link does not open, ping Ethan in the WeChat group since the Mac might be asleep or shut down. Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require a connection.
+Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require an internet connection.
 
 ## Main features
 
@@ -45,7 +45,3 @@ Open Details & tips to see the full nutrient list, caffeine sources, and daily s
 Open What If from the top bar, from a saved meal, or from an estimate preview before saving. It places your current day's totals (column A) side by side with a hypothetical change (column B) and shows the difference across calories, protein, sugar, caffeine, and fluid.
 
 You can test skipping an item, eating half or double a portion, entering a custom percentage, or adding a recent meal or pending drink. Nothing in What If modifies your saved journal, so you can try different options before deciding what to eat or drink next.
-
-## Running your own copy
-
-If you want to run the app locally or deploy it on Windows, see `.env.example` for configuration keys and `deploy/windows/README.md` for the Windows setup and auto-update scripts.

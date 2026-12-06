@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fittwin-journal",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fittwin-journal-db",
+      "database_id": "71c46432-63e7-4682-bfa4-843709208bbf"
+    }
+  ],
+  "vars": {
+    "DEEPSEEK_MODEL": "deepseek-flash",
+    "AI_DAILY_LIMIT": "30"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}
