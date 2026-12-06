@@ -680,3 +680,55 @@ test('cleanUrl strips tracking parameters and deduplicates affiliate URLs', () =
   const cleaned = cleanUrl('https://www.amazon.co.uk/dp/B000GISU1M?tag=slickdeals09-20&ascsubtag=abc&ref_=ewc_pr_img_1&utm_source=test');
   assert.equal(cleaned.href, 'https://www.amazon.co.uk/dp/B000GISU1M');
 });
+
+test('broad drink lookup recovers from clarify to product and offers standard reference plus follow-up quickReplies when unverified', async () => {
+  const { ai } = mockAI([
+    { route: 'clarify' },
+    { query: '天好 燕麦拿铁' },
+    { results: [] },
+  ]);
+  const result = await ai.ask({
+    scope: 'day',
+    question: '找一下天好的燕麦拿铁',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  assert.match(result.answer, /暂时无法核实/);
+  assert.match(result.answer, /参考估算/);
+  assert.match(result.answer, /350 mL/);
+  assert.ok(Array.isArray(result.quickReplies) && result.quickReplies.length === 2);
+  assert.match(result.quickReplies[0], /记一杯/);
+  assert.match(result.quickReplies[1], /存为常用/);
+});
+
+test('contextual clarify returns model clarifyQuestion and quickReplies instead of generic fallback', async () => {
+  const { ai } = mockAI([
+    {
+      route: 'clarify',
+      clarifyQuestion: '关于「天好燕麦拿铁」，你是想查它的营养成分、直接记一杯，还是存为常用饮品？',
+      quickReplies: ['查营养成分', '记一杯', '存为常用饮品'],
+    },
+  ]);
+  const result = await ai.ask({
+    scope: 'day',
+    question: '天好燕麦拿铁',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  assert.match(result.answer, /天好燕麦拿铁/);
+  assert.doesNotMatch(result.answer, /^你想问的是哪一项？$/);
+  assert.deepEqual(result.quickReplies, ['查营养成分', '记一杯', '存为常用饮品']);
+});
+
+test('portion multiplier fraction > 1 doubles consumed amount and scales intake accurately', async () => {
+  const cup = { id: 'cup-1', name: '冰拿铁', kind: 'drink', served: 450, consumed: 450, nutrition: { kcal: 160, protein: 7, caffeine: 120 } };
+  const { byId } = journalContext({ day, records: [meal([cup])], current: meal([cup]), view: 'meal' });
+  const result = await resolveAction({ change: { id: 'item-1', kind: 'fraction', value: 2 } }, byId);
+  assert.equal(result.type, 'update');
+  assert.equal(result.items[0].consumed, 900);
+  assert.equal(result.items[0].served, 900);
+  assert.equal(intake(result.items[0]).kcal, 320);
+  assert.equal(intake(result.items[0]).caffeine, 240);
+});

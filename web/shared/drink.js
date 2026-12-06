@@ -200,7 +200,8 @@ export function buildCategoryDrinkEstimate({
   consumed,
   servingFraction,
 } = {}, lang = 'en') {
-  const key = drinkCategoryMap[category] ? category : inferDrinkCategory(`${name ?? ''} ${text}`);
+  const inferred = inferDrinkCategory(`${name ?? ''} ${text}`);
+  const key = inferred || (drinkCategoryMap[category] ? category : null);
   if (!key) return null;
   const base = drinksById.get(drinkCategoryMap[key]);
   if (!base) return null;

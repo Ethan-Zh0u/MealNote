@@ -81,7 +81,7 @@ async function verifySession(t, accounts) {
   assert.equal(remembered.username, username);
   assert.ok(remembered.expires > Date.now());
   assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
-  assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true });
+  assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true, sync: true });
   for (let i = 0; i < 31; i++) {
     const route = i % 2 ? '/ask' : '/estimate';
     const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'food', note: 'Test meal' };

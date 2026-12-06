@@ -218,11 +218,15 @@ export function drinkPreset(item) {
 }
 
 export function applyPortion(item, change) {
-  if (change?.kind === 'fraction' && validAmount(change.value) && change.value <= 1) {
+  if (change?.kind === 'fraction' && validAmount(change.value) && change.value <= 10) {
+    const consumed = item.served > 0 ? roundAmount(item.served * change.value) : null;
+    const nextServed = item.served > 0 && consumed != null && consumed > item.served ? consumed : item.served;
     return {
       ...item,
-      consumed: item.served > 0 ? roundAmount(item.served * change.value) : null,
+      served: nextServed,
+      consumed,
       servingFraction: item.served > 0 ? null : roundAmount(change.value),
+      nutritionBasis: item.nutritionBasis ?? item.served,
     };
   }
   if (change?.kind === 'amount' && change.unit === amountUnit(item) && validAmount(change.value)) {

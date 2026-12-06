@@ -14,6 +14,7 @@ import {
   supplementNames,
 } from '../shared/journal-context.js';
 import { getLocal, setLocal } from './local.js';
+import { pushSetting, recordLocalSettingTime } from './sync.js';
 import { Disclosure, Meta, number, portionText, Sources, SupplementAmounts, Top } from './ui.jsx';
 
 const savedTurns = record => record.conversation ?? [];
@@ -237,8 +238,16 @@ export function Conversation({
 
   async function update(next) {
     if (initial) await save(next);
-    else await setLocal(account, storageKey, { turns: next.conversation.slice(-24) }).catch(() =>
-      setError(tr('This conversation is only available while it’s open.', '这次对话仅在当前页面保留。')));
+    else {
+      const payload = { turns: next.conversation.slice(-24) };
+      const updatedAt = Date.now();
+      await Promise.all([
+        setLocal(account, storageKey, payload),
+        recordLocalSettingTime(account, storageKey, updatedAt),
+      ]).catch(() =>
+        setError(tr('This conversation is only available while it’s open.', '这次对话仅在当前页面保留。')));
+      void pushSetting(storageKey, payload, updatedAt).catch(() => {});
+    }
     setRecord(next);
   }
 

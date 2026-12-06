@@ -5,9 +5,11 @@ import worker from '../worker/index.js';
 function createMemoryD1() {
   const users = new Map();
   const revoked = new Map();
+  const records = new Map();
+  const settings = new Map();
   return {
     prepare(sql) {
-      assert.match(sql, /\b(?:journal_users|revoked_sessions)\b/);
+      assert.match(sql, /\b(?:journal_users|revoked_sessions|journal_records|journal_settings)\b/);
       return {
         bind(...args) {
           return {
@@ -22,6 +24,17 @@ function createMemoryD1() {
               }
               return null;
             },
+            async all() {
+              if (sql.includes('FROM journal_records')) {
+                const userRecs = records.get(args[0]) ?? new Map();
+                return { results: Array.from(userRecs.values()) };
+              }
+              if (sql.includes('FROM journal_settings')) {
+                const userSets = settings.get(args[0]) ?? new Map();
+                return { results: Array.from(userSets.values()) };
+              }
+              return { results: [] };
+            },
             async run() {
               if (sql.includes('INSERT OR IGNORE INTO journal_users')) {
                 if (users.has(args[0])) return { meta: { changes: 0 } };
@@ -33,6 +46,35 @@ function createMemoryD1() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('DELETE FROM revoked_sessions')) return { meta: { changes: 0 } };
+              if (sql.includes('INSERT INTO journal_records') && sql.includes('NULL, ?')) {
+                const [username, id, day, updatedAt, payload] = args;
+                if (!records.has(username)) records.set(username, new Map());
+                const userRecs = records.get(username);
+                const existing = userRecs.get(id);
+                if (existing && (updatedAt < existing.updated_at || updatedAt < (existing.deleted_at ?? 0))) {
+                  return { meta: { changes: 0 } };
+                }
+                userRecs.set(id, { id, day, updated_at: updatedAt, deleted_at: null, payload });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT INTO journal_records') && sql.includes("payload = '{}'")) {
+                const [username, id, updatedAt, deletedAt] = args;
+                if (!records.has(username)) records.set(username, new Map());
+                const userRecs = records.get(username);
+                const existing = userRecs.get(id);
+                if (existing && deletedAt < existing.updated_at) return { meta: { changes: 0 } };
+                userRecs.set(id, { id, day: '', updated_at: updatedAt, deleted_at: deletedAt, payload: '{}' });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT INTO journal_settings')) {
+                const [username, key, updatedAt, payload] = args;
+                if (!settings.has(username)) settings.set(username, new Map());
+                const userSets = settings.get(username);
+                const existing = userSets.get(key);
+                if (existing && updatedAt < existing.updated_at) return { meta: { changes: 0 } };
+                userSets.set(key, { key, updated_at: updatedAt, payload });
+                return { meta: { changes: 1 } };
+              }
               return { meta: { changes: 0 } };
             },
           };
@@ -84,7 +126,45 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
   assert.equal(sess.status, 200);
   assert.equal((await sess.json()).username, 'alice');
   const config = await worker.fetch(new Request('https://fittwin.example/api/config', { headers: { Cookie: cookie } }), env);
-  assert.deepEqual(await config.json(), { ai: true, questions: true, pushKey: '' });
+  assert.deepEqual(await config.json(), { ai: true, questions: true, pushKey: '', sync: true });
+
+  const putRec = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method: 'PUT',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ record: { id: 'meal-1', day: '2026-12-07', name: 'Oat latte', created: 1000 }, updatedAt: 2000 }),
+  }), env);
+  assert.equal(putRec.status, 200);
+
+  const stalePut = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method: 'PUT',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ record: { id: 'meal-1', day: '2026-12-07', name: 'Old name', created: 1000 }, updatedAt: 1500 }),
+  }), env);
+  assert.equal(stalePut.status, 200);
+
+  const putSet = await worker.fetch(new Request('https://fittwin.example/api/settings/settings', {
+    method: 'PUT',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: { tags: [{ name: 'Latte', served: 350 }] }, updatedAt: 2100 }),
+  }), env);
+  assert.equal(putSet.status, 200);
+
+  const synced1 = await (await worker.fetch(new Request('https://fittwin.example/api/sync', { headers: { Cookie: cookie } }), env)).json();
+  assert.equal(synced1.records.length, 1);
+  assert.equal(synced1.records[0].name, 'Oat latte');
+  assert.equal(synced1.records[0].account, 'alice');
+  assert.deepEqual(synced1.settings.settings.value, { tags: [{ name: 'Latte', served: 350 }] });
+
+  const delRec = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method: 'DELETE',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deletedAt: 2500 }),
+  }), env);
+  assert.equal(delRec.status, 204);
+
+  const synced2 = await (await worker.fetch(new Request('https://fittwin.example/api/sync', { headers: { Cookie: cookie } }), env)).json();
+  assert.equal(synced2.records.length, 0);
+  assert.deepEqual(synced2.deleted, [{ id: 'meal-1', deletedAt: 2500 }]);
   for (let i = 0; i < 31; i++) {
     const route = i % 2 ? 'ask' : 'estimate';
     const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'drink', note: 'Test tea', source: 'text' };

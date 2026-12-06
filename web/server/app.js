@@ -4,9 +4,57 @@ import { reminders } from './reminders.js';
 import { authRoutes } from './auth.js';
 
 const id = /^[a-f0-9-]{36}$/i;
+const syncId = /^[a-zA-Z0-9_-]{1,80}$/;
+const syncKey = /^[a-zA-Z0-9_:-]{1,80}$/;
 const day = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_RECORD_BYTES = 1_200_000;
+const MAX_SETTING_BYTES = 500_000;
 const isZh = req => req.get('x-journal-lang') === 'zh';
 const msg = (req, en, zh) => (isZh(req) ? zh : en);
+const validTimestamp = value => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : Date.now());
+
+function createMemorySync() {
+  const records = new Map();
+  const settings = new Map();
+  return {
+    async sync(username) {
+      const userRecs = records.get(username) ?? new Map();
+      const out = [];
+      const deleted = [];
+      for (const [recId, row] of userRecs.entries()) {
+        if (row.deletedAt) deleted.push({ id: recId, deletedAt: row.deletedAt });
+        else out.push({ ...JSON.parse(row.payload), id: recId, day: row.day, account: username, updatedAt: row.updatedAt });
+      }
+      const userSets = settings.get(username) ?? new Map();
+      const setOut = {};
+      for (const [key, row] of userSets.entries()) {
+        setOut[key] = { value: JSON.parse(row.payload), updatedAt: row.updatedAt };
+      }
+      return { records: out, deleted, settings: setOut };
+    },
+    async putRecord(username, recId, recDay, updatedAt, serialized) {
+      if (!records.has(username)) records.set(username, new Map());
+      const userRecs = records.get(username);
+      const existing = userRecs.get(recId);
+      if (existing && (updatedAt < existing.updatedAt || updatedAt < (existing.deletedAt ?? 0))) return;
+      userRecs.set(recId, { day: recDay, updatedAt, deletedAt: null, payload: serialized });
+    },
+    async deleteRecord(username, recId, deletedAt) {
+      if (!records.has(username)) records.set(username, new Map());
+      const userRecs = records.get(username);
+      const existing = userRecs.get(recId);
+      if (existing && deletedAt < existing.updatedAt) return;
+      userRecs.set(recId, { day: '', updatedAt: deletedAt, deletedAt, payload: '{}' });
+    },
+    async putSetting(username, key, updatedAt, serialized) {
+      if (!settings.has(username)) settings.set(username, new Map());
+      const userSets = settings.get(username);
+      const existing = userSets.get(key);
+      if (existing && updatedAt < existing.updatedAt) return;
+      userSets.set(key, { updatedAt, payload: serialized });
+    },
+  };
+}
 
 function validPush(subscription) {
   if (!subscription || typeof subscription.endpoint !== 'string' || subscription.endpoint.length > 2048) return false;
@@ -43,7 +91,56 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.use(express.json({ limit: '8mb' }));
   const authenticate = authRoutes(app, { accounts, sessionSecret, origin, invite });
-  app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey }));
+  const syncStore = typeof accounts?.sync === 'function' ? accounts : createMemorySync();
+  app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey, sync: true }));
+  app.get('/api/sync', authenticate, async (req, res, next) => {
+    try {
+      res.json(await syncStore.sync(req.username));
+    } catch (error) { next(error); }
+  });
+  app.put('/api/records/:id', authenticate, async (req, res, next) => {
+    const recordId = req.params.id;
+    const record = req.body?.record;
+    if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
+    if (!record || typeof record !== 'object' || Array.isArray(record) || typeof record.day !== 'string' || !day.test(record.day)) {
+      return res.status(400).json({ error: msg(req, 'Invalid meal record.', '记录格式无效。') });
+    }
+    const updatedAt = validTimestamp(req.body.updatedAt ?? record.updatedAt);
+    const stored = { ...record, id: recordId, account: req.username, updatedAt };
+    const serialized = JSON.stringify(stored);
+    if (serialized.length > MAX_RECORD_BYTES) {
+      return res.status(413).json({ error: msg(req, 'This entry is too large to sync.', '这条记录太大，无法同步。') });
+    }
+    try {
+      await syncStore.putRecord(req.username, recordId, record.day, updatedAt, serialized);
+      res.json({ ok: true, updatedAt });
+    } catch (error) { next(error); }
+  });
+  app.delete('/api/records/:id', authenticate, async (req, res, next) => {
+    const recordId = req.params.id;
+    if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
+    const deletedAt = validTimestamp(req.body?.deletedAt);
+    try {
+      await syncStore.deleteRecord(req.username, recordId, deletedAt);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+  app.put('/api/settings/:key', authenticate, async (req, res, next) => {
+    const key = req.params.key;
+    if (!syncKey.test(key)) return res.status(400).json({ error: msg(req, 'Invalid setting key.', '设置项无效。') });
+    if (!req.body || typeof req.body !== 'object' || !('value' in req.body)) {
+      return res.status(400).json({ error: msg(req, 'Invalid setting value.', '设置内容无效。') });
+    }
+    const updatedAt = validTimestamp(req.body.updatedAt);
+    const serialized = JSON.stringify(req.body.value ?? null);
+    if (serialized.length > MAX_SETTING_BYTES) {
+      return res.status(413).json({ error: msg(req, 'Settings payload is too large.', '设置数据太大。') });
+    }
+    try {
+      await syncStore.putSetting(req.username, key, updatedAt, serialized);
+      res.json({ ok: true, updatedAt });
+    } catch (error) { next(error); }
+  });
   function modelFailure(req, res) {
     return res.status(502).json({ error: msg(req, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') });
   }

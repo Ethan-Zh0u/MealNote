@@ -3,6 +3,7 @@ import { CalendarDays, Camera, ChevronRight, Coffee, Droplet, LogOut, ScanLine, 
 import { api, notificationSubscription } from './api.js';
 import { localizeSkill, nutrientUnit, useI18n } from './i18n.js';
 import { deleteRecord, getLocal, localDay, recordsFor, saveRecord, setLocal } from './local.js';
+import { markLocalDeleted, pushDelete, pushRecord, pushSetting, recordLocalSettingTime, syncAccount } from './sync.js';
 import { amountUnit, intake, recordItems, summarize } from '../shared/nutrition.js';
 import { dailyAdvice } from '../shared/advice.js';
 import { DailyOverview, NutrientChart } from './DailyPlan.jsx';
@@ -205,12 +206,36 @@ export function Journal({ account, signOut, offline }) {
   const [notice, setNotice] = useState('');
   const [install, setInstall] = useState(null);
   const [installHelp, setInstallHelp] = useState(false);
+  const [syncState, setSyncState] = useState('idle');
+  const syncing = useRef(false);
+  const lastSyncedAt = useRef(0);
   const push = useCallback(page => {
     if (page.type === 'settings' && !offline) api('/config').then(setConfig).catch(() => {});
     setPages(current => [...current, { ...page, key: crypto.randomUUID() }]);
   }, [offline]);
   const close = useCallback(() => setPages(current => current.slice(0, -1)), []);
   const accountRecords = useRef(records);
+  const normalizeEntries = useCallback(entries => entries.map(entry => ({
+    ...entry, items: recordItems(entry).map((item, i) => ({ ...item, id: item.id ?? `${entry.id}-${i}` })),
+  })), []);
+  const runSync = useCallback(async () => {
+    if (offline || syncing.current) return;
+    syncing.current = true;
+    setSyncState('syncing');
+    try {
+      const merged = await syncAccount(account);
+      const restored = normalizeEntries(merged.records);
+      accountRecords.current = restored;
+      setRecords(restored);
+      setSettings(merged.settings ?? {});
+      lastSyncedAt.current = Date.now();
+      setSyncState('synced');
+    } catch {
+      setSyncState('error');
+    } finally {
+      syncing.current = false;
+    }
+  }, [account, normalizeEntries, offline]);
   const rows = records.filter(record => record.day === day).sort((a, b) => b.created - a.created);
   const todayCaffeine = summarize(records.filter(record => record.day === localDay())).caffeine;
   const signedConfig = offline ? {} : config;
@@ -220,9 +245,7 @@ export function Journal({ account, signOut, offline }) {
     let live = true;
     Promise.all([recordsFor(account), getLocal(account, 'settings'), getLocal(account, 'draft')]).then(([entries, profile, pendingDraft]) => {
       if (!live) return;
-      const restored = entries.map(entry => ({
-        ...entry, items: recordItems(entry).map((item, i) => ({ ...item, id: item.id ?? `${entry.id}-${i}` })),
-      }));
+      const restored = normalizeEntries(entries);
       accountRecords.current = restored;
       setRecords(restored); setSettings(profile ?? {}); setDraft(pendingDraft ?? null);
       const current = entries.find(record => record.id === initialPending.current && record.pending);
@@ -230,19 +253,34 @@ export function Journal({ account, signOut, offline }) {
       else if (initialPending.current) setNotice(tr('This pending drink was already handled or saved on another device.', '这条待确认饮品已处理，或保存在另一台设备。'));
       initialPending.current = null;
       if (location.search) history.replaceState(null, '', '/');
+      if (!offline) void runSync();
     }).catch(() => { if (live) setNotice(tr('Could not open the local journal.', '无法打开本机日记。')); });
     const capture = event => { event.preventDefault(); setInstall(event); };
     window.addEventListener('beforeinstallprompt', capture);
     return () => { live = false; window.removeEventListener('beforeinstallprompt', capture); };
   }, [account]);
   useEffect(() => {
-    if (!offline) api('/config').then(setConfig).catch(() => {});
-  }, [offline]);
+    if (!offline) {
+      api('/config').then(setConfig).catch(() => {});
+      void runSync();
+    }
+  }, [offline, runSync]);
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === 'visible' && !offline && Date.now() - lastSyncedAt.current > 15_000) {
+        void runSync();
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [offline, runSync]);
   useEffect(() => { window.scrollTo(0, 0); }, [pages.length]);
 
   async function changeSettings(next) {
-    await setLocal(account, 'settings', next);
+    const updatedAt = Date.now();
+    await Promise.all([setLocal(account, 'settings', next), recordLocalSettingTime(account, 'settings', updatedAt)]);
     setSettings(next);
+    if (!offline) void pushSetting('settings', next, updatedAt).catch(() => setSyncState('error'));
   }
   async function changeDraft(next, entry) {
     const payload = next && { ...entry, day: entry.day ?? day, data: next };
@@ -250,17 +288,20 @@ export function Journal({ account, signOut, offline }) {
     setDraft(payload);
   }
   async function persist(record) {
-    const next = { ...record, account, day: record.day ?? day };
+    const next = { ...record, account, day: record.day ?? day, updatedAt: Date.now() };
     await saveRecord(next);
     accountRecords.current = [...accountRecords.current.filter(value => value.id !== next.id), next];
     setRecords(accountRecords.current);
+    if (!offline) void pushRecord(next).catch(() => setSyncState('error'));
   }
   async function forget(record, confirm = true) {
     if (confirm && !window.confirm(record.pending ? tr('Delete this pending drink?', '删除这条待确认饮品？') : tr('Delete this entry?', '删除这笔记录？'))) return false;
     try {
-      await deleteRecord(account, record.id);
+      const deletedAt = Date.now();
+      await Promise.all([deleteRecord(account, record.id), markLocalDeleted(account, record.id, deletedAt)]);
       accountRecords.current = accountRecords.current.filter(value => value.id !== record.id);
       setRecords(accountRecords.current);
+      if (!offline) void pushDelete(record.id, deletedAt).catch(() => setSyncState('error'));
       if (record.pending && config.pushKey) await cancelPush(record).catch(() => {});
       return true;
     } catch { setNotice(tr('Could not delete entry. Try again.', '记录未删除，请重试。')); return false; }
@@ -477,6 +518,19 @@ export function Journal({ account, signOut, offline }) {
         screen = <section className="screen">
           <Top title={tr('Settings', '设置')} back={close} />
           <div className="row"><span>{tr('Account', '账号')}</span><span>{account}</span></div>
+          <div className="row">
+            <span>{tr('Cloud sync', '云端同步')}</span>
+            <span>{offline
+              ? tr('Offline (syncs when online)', '离线（联网后自动同步）')
+              : syncState === 'syncing'
+                ? tr('Syncing…', '正在同步…')
+                : syncState === 'error'
+                  ? tr('Needs retry', '待重试')
+                  : tr('Synced', '已同步')}</span>
+          </div>
+          {!offline && <button className="secondary" type="button" disabled={syncState === 'syncing'} onClick={() => void runSync()}>
+            {syncState === 'syncing' ? tr('Syncing…', '正在同步…') : tr('Sync now', '立即同步')}
+          </button>}
           <div className="row"><span>{tr('Language', '界面语言')}</span><button className="text" type="button" onClick={toggleLang}>{lang === 'en' ? 'English (switch to 中文)' : '中文 (switch to English)'}</button></div>
           <div className="row"><span>DeepSeek</span><span>{signedConfig.ai ? tr('Connected', '已连接') : tr('Off', '未开启')}</span></div>
           <div className="row"><span>{tr('Web notifications', '网页通知')}</span><span>{signedConfig.pushKey ? tr('Available', '可开启') : tr('Off', '未开启')}</span></div>

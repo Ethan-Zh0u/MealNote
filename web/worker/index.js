@@ -4,6 +4,11 @@ const COOKIE_NAME = 'fittwin_journal';
 const SESSION_DAYS = 30;
 const SESSION_TTL_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
+const SYNC_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const SYNC_KEY_RE = /^[a-zA-Z0-9_:-]{1,80}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_RECORD_BYTES = 1_200_000;
+const MAX_SETTING_BYTES = 500_000;
 
 const enc = new TextEncoder();
 
@@ -155,6 +160,26 @@ async function readJsonBody(request) {
   }
 }
 
+function validTimestamp(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : Date.now();
+}
+
+async function readOptionalJsonBody(request) {
+  const length = Number(request.headers.get('content-length') || 0);
+  if (length > 8 * 1024 * 1024) {
+    const err = new Error('too large');
+    err.status = 413;
+    throw err;
+  }
+  const text = await request.text();
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -242,7 +267,118 @@ export default {
           ai: Boolean(ai),
           questions: Boolean(ai),
           pushKey: '',
+          sync: true,
         });
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/sync') {
+        const recResult = await env.DB.prepare(
+          'SELECT id, day, updated_at, deleted_at, payload FROM journal_records WHERE username = ?',
+        ).bind(session.user).all();
+        const setResult = await env.DB.prepare(
+          'SELECT key, updated_at, payload FROM journal_settings WHERE username = ?',
+        ).bind(session.user).all();
+
+        const records = [];
+        const deleted = [];
+        for (const row of recResult.results ?? []) {
+          if (row.deleted_at) {
+            deleted.push({ id: row.id, deletedAt: Number(row.deleted_at) });
+            continue;
+          }
+          try {
+            const parsed = JSON.parse(row.payload);
+            if (parsed && typeof parsed === 'object') {
+              records.push({
+                ...parsed,
+                id: row.id,
+                day: row.day || parsed.day,
+                account: session.user,
+                updatedAt: Number(row.updated_at),
+              });
+            }
+          } catch { /* Ignore malformed row payload. */ }
+        }
+
+        const settings = {};
+        for (const row of setResult.results ?? []) {
+          try {
+            settings[row.key] = { value: JSON.parse(row.payload), updatedAt: Number(row.updated_at) };
+          } catch { /* Ignore malformed setting payload. */ }
+        }
+
+        return jsonResponse({ records, deleted, settings });
+      }
+
+      if (url.pathname.startsWith('/api/records/')) {
+        const recordId = decodeURIComponent(url.pathname.slice('/api/records/'.length));
+        if (!SYNC_ID_RE.test(recordId)) {
+          return jsonResponse({ error: msg(request, 'Invalid record id.', '记录编号无效。') }, 400);
+        }
+        if (request.method === 'PUT') {
+          const body = await readJsonBody(request);
+          const record = body?.record;
+          if (!record || typeof record !== 'object' || Array.isArray(record) || typeof record.day !== 'string' || !DAY_RE.test(record.day)) {
+            return jsonResponse({ error: msg(request, 'Invalid meal record.', '记录格式无效。') }, 400);
+          }
+          const updatedAt = validTimestamp(body.updatedAt ?? record.updatedAt);
+          const stored = { ...record, id: recordId, account: session.user, updatedAt };
+          const serialized = JSON.stringify(stored);
+          if (serialized.length > MAX_RECORD_BYTES) {
+            return jsonResponse({ error: msg(request, 'This entry is too large to sync.', '这条记录太大，无法同步。') }, 413);
+          }
+          await env.DB.prepare(
+            `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
+             VALUES (?, ?, ?, ?, NULL, ?)
+             ON CONFLICT(username, id) DO UPDATE SET
+               day = excluded.day,
+               updated_at = excluded.updated_at,
+               deleted_at = NULL,
+               payload = excluded.payload
+             WHERE excluded.updated_at >= journal_records.updated_at
+               AND excluded.updated_at >= COALESCE(journal_records.deleted_at, 0)`,
+          ).bind(session.user, recordId, record.day, updatedAt, serialized).run();
+          return jsonResponse({ ok: true, updatedAt });
+        }
+        if (request.method === 'DELETE') {
+          const body = await readOptionalJsonBody(request);
+          const deletedAt = validTimestamp(body?.deletedAt);
+          await env.DB.prepare(
+            `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
+             VALUES (?, ?, '', ?, ?, '{}')
+             ON CONFLICT(username, id) DO UPDATE SET
+               updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at,
+               payload = '{}'
+             WHERE excluded.deleted_at >= journal_records.updated_at`,
+          ).bind(session.user, recordId, deletedAt, deletedAt).run();
+          return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+        }
+      }
+
+      if (request.method === 'PUT' && url.pathname.startsWith('/api/settings/')) {
+        const key = decodeURIComponent(url.pathname.slice('/api/settings/'.length));
+        if (!SYNC_KEY_RE.test(key)) {
+          return jsonResponse({ error: msg(request, 'Invalid setting key.', '设置项无效。') }, 400);
+        }
+        const body = await readJsonBody(request);
+        if (!body || typeof body !== 'object' || !('value' in body)) {
+          return jsonResponse({ error: msg(request, 'Invalid setting value.', '设置内容无效。') }, 400);
+        }
+        const updatedAt = validTimestamp(body.updatedAt);
+        const serialized = JSON.stringify(body.value ?? null);
+        if (serialized.length > MAX_SETTING_BYTES) {
+          return jsonResponse({ error: msg(request, 'Settings payload is too large.', '设置数据太大。') }, 413);
+        }
+        await env.DB.prepare(
+          `INSERT INTO journal_settings (username, key, updated_at, payload)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(username, key) DO UPDATE SET
+             updated_at = excluded.updated_at,
+             payload = excluded.payload
+           WHERE excluded.updated_at >= journal_settings.updated_at`,
+        ).bind(session.user, key, updatedAt, serialized).run();
+        return jsonResponse({ ok: true, updatedAt });
       }
 
       if (request.method === 'POST' && url.pathname === '/api/estimate') {
