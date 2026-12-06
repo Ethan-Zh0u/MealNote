@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import 'fake-indexeddb/auto';
+import { createJournal } from '../server/app.js';
+import { openAccounts } from '../server/store.js';
+import { cleanEstimate } from '../server/deepseek.js';
+import { deleteRecord, recordsFor, saveRecord } from '../src/local.js';
+import { intake, summarize } from '../shared/nutrition.js';
+
+test('device storage keeps records for different accounts separate', async () => {
+  const alice = { id: 'meal', account: 'alice', photo: 'synthetic' };
+  const bob = { id: 'meal', account: 'bob', photo: 'different' };
+  await saveRecord(alice);
+  await saveRecord(bob);
+  assert.deepEqual(await recordsFor('alice'), [alice]);
+  assert.deepEqual(await recordsFor('bob'), [bob]);
+  await deleteRecord('alice', 'meal');
+  assert.deepEqual(await recordsFor('alice'), []);
+  assert.deepEqual(await recordsFor('bob'), [bob]);
+});
+
+test('daily totals count confirmed portions and retain unknown nutrition', () => {
+  const latte = { kind: 'drink', served: 400, consumed: 200, nutrition: { kcal: 160, sugar: null } };
+  const pending = { ...latte, consumed: null };
+  assert.equal(intake(latte).kcal, 80);
+  assert.equal(intake(latte).fluid, 200);
+  assert.equal(intake(latte, 400).kcal, 160);
+  assert.equal(latte.consumed, 200);
+  const totals = summarize([latte, pending]);
+  assert.deepEqual(totals.sugar, { value: null, known: 0, total: 1 });
+  assert.deepEqual(totals.fluid, { value: 200, known: 1, total: 1 });
+});
+
+test('provider estimates preserve absent and invalid quantities', () => {
+  const [item] = cleanEstimate({ items: [{ name: '拿铁', served: 400, nutrition: { kcal: 160, sugar: -1 } }] });
+  assert.equal(item.served, 400);
+  assert.equal(item.nutrition.kcal, 160);
+  assert.equal(item.nutrition.sugar, null);
+  assert.equal(item.nutrition.caffeine, null);
+});
+
+async function verifySession(t, accounts) {
+  const pushed = [];
+  const app = createJournal({
+    accounts, sessionSecret: 'temporary-development-secret-for-tests',
+    invite: 'join-fittwin-test', estimate: async () => [{ name: '测试餐' }], aiLimit: 1,
+    sendPush: async (subscription, payload) => pushed.push({ subscription, payload }),
+    reminderDelay: 5,
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const username = `meal_${Date.now()}`;
+  const password = 'temp-strong-password';
+  const credentials = { username, password, invite: 'join-fittwin-test' };
+  const request = (path, { method = 'GET', cookie, body, origin } = {}) =>
+    fetch(base + path, { method, headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(origin ? { Origin: origin } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    }, body: body ? JSON.stringify(body) : undefined });
+
+  assert.equal((await request('/auth/session')).status, 401);
+  assert.equal((await request('/auth/register', { method: 'POST', body: credentials, origin: 'https://invalid.example' })).status, 403);
+  assert.equal((await request('/auth/register', { method: 'POST', body: { ...credentials, invite: 'wrong' } })).status, 403);
+  const registered = await request('/auth/register', { method: 'POST', body: credentials });
+  assert.equal(registered.status, 200);
+  assert.match(registered.headers.get('set-cookie'), /Max-Age=2592000.*HttpOnly.*SameSite=Lax/);
+  const original = registered.headers.get('set-cookie').split(';')[0];
+  assert.match(await accounts.hashFor(username), /^[a-f0-9]{32}:[a-f0-9]{128}$/);
+  assert.equal((await request('/auth/register', { method: 'POST', body: credentials })).status, 409);
+  assert.equal((await request('/auth/login', { method: 'POST', body: { ...credentials, password: 'wrong-password' } })).status, 401);
+
+  const logged = await request('/auth/login', { method: 'POST', body: credentials });
+  assert.equal(logged.status, 200);
+  const cookie = logged.headers.get('set-cookie').split(';')[0];
+  const remembered = await (await request('/auth/session', { cookie })).json();
+  assert.equal(remembered.username, username);
+  assert.ok(remembered.expires > Date.now());
+  assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
+  const estimate = { method: 'POST', cookie, body: { kind: 'food', note: '测试餐' } };
+  assert.equal((await request('/estimate', estimate)).status, 200);
+  assert.equal((await request('/estimate', estimate)).status, 429);
+  assert.equal((await request('/entries', { method: 'POST', cookie, body: { meal: 'sample' } })).status, 404);
+
+  const reminder = '/reminders/4d4ba8cf-2029-4469-9a2a-0816bad4f15c';
+  const subscription = { endpoint: 'https://web.push.apple.com/example',
+    keys: { p256dh: 'a'.repeat(87), auth: 'b'.repeat(22) } };
+  assert.equal((await request(reminder, { method: 'PUT', cookie, body: { date: '2026-12-06', subscription } })).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.equal(pushed.length, 1);
+  assert.match(pushed[0].payload.url, /^\/\?day=2026-12-06&drink=/);
+  assert.deepEqual(Object.keys(pushed[0].payload).sort(), ['body', 'tag', 'title', 'url']);
+  const logout = await request('/auth/logout', { method: 'POST', cookie });
+  assert.equal(logout.status, 204);
+  assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
+  assert.equal((await request('/auth/session', { cookie })).status, 401);
+  assert.equal((await request('/auth/session', { cookie: original })).status, 200);
+}
+
+test('registration, persistent sign-in, logout and reminder contracts', async t => {
+  const hashes = new Map();
+  await verifySession(t, {
+    async hashFor(user) { return hashes.get(user); },
+    async add(user, hash) {
+      if (hashes.has(user)) return false;
+      hashes.set(user, hash);
+      return true;
+    },
+  });
+});
+
+test('account API works with PostgreSQL', { skip: !process.env.TEST_DATABASE_URL }, async t => {
+  const accounts = await openAccounts(process.env.TEST_DATABASE_URL);
+  t.after(() => accounts.close());
+  await verifySession(t, accounts);
+});

@@ -1,0 +1,27 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+web/.env
+web/.env.*
+!web/.env.example
+
+# Runtime data, build outputs, dependencies
+web/data/
+web/dist/
+web/node_modules/
+
+# Database dumps and backups
+*.sql
+*.dump
+*.bak
+*.backup
+*.sqlite
+*.sqlite3
+
+# OS and local tooling
+.DS_Store
+Thumbs.db
+*.log
+AGENTS.md
+WORK_LOG.md

@@ -1,0 +1,15 @@
+{
+  "id": "recipe-question",
+  "version": 1,
+  "name": "配料核对",
+  "summary": "排查照片里可能遗漏的配料或做法细节。",
+  "fields": [
+    {
+      "id": "recipe",
+      "label": "配料或做法",
+      "hint": "例如：无糖、用燕麦奶制作",
+      "required": false
+    }
+  ],
+  "instruction": "针对最关键的不确定项提一个具体问题。不要臆测份量或重量，并用简体中文回复。"
+}
