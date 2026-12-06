@@ -2,7 +2,7 @@
 
 Private development repository for FitTwin Food Journal, a mobile PWA for logging meals, drinks, water, and sports supplements. Meal entries and photos stay in the user's browser storage. The backend handles accounts, daily AI limits, and DeepSeek API requests.
 
-User-facing instructions live in [web/README.md](web/README.md).
+Live deployment: https://fittwin-journal.fittwin-mealnote.workers.dev (turn on a VPN or proxy in mainland China before opening `*.workers.dev`). Team setup, invite code, and iPhone/Android home-screen installation steps are in [web/README.md](web/README.md).
 
 ## Repository layout
 

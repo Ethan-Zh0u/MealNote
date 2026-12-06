@@ -205,7 +205,6 @@ export function Journal({ account, signOut, offline }) {
   const [notice, setNotice] = useState('');
   const [install, setInstall] = useState(null);
   const [menu, setMenu] = useState(null);
-  const [recentWater, setRecentWater] = useState(null);
   const [installHelp, setInstallHelp] = useState(false);
   const push = useCallback(page => {
     setMenu(null);
@@ -272,9 +271,8 @@ export function Journal({ account, signOut, offline }) {
     const id = crypto.randomUUID();
     await persist({ id, kind: 'water', name: tr('Water', '白水'), day, created: Date.now(), note,
       served: volume, consumed: volume, nutrition: Object.fromEntries(nutrients.map(([key]) => [key, 0])) });
-    setRecentWater(id);
   }
-  function selectDate(value) { if (value && value <= localDay()) { setDay(value); setRecentWater(null); } }
+  function selectDate(value) { if (value && value <= localDay()) setDay(value); }
   function editor(path, kind, extras = {}) {
     push({ type: 'editor', entry: { path, kind, id: crypto.randomUUID(), day, ...extras } });
   }
@@ -299,8 +297,6 @@ export function Journal({ account, signOut, offline }) {
     if (!install) { setInstallHelp(true); return; }
     await install.prompt(); setInstall(null);
   }
-  const latestWater = rows.find(record => record.id === recentWater);
-  const presetWater = settings.customWater && settings.customWater !== 500 ? settings.customWater : 250;
 
   return <main className="journal">
     <div hidden={pages.length > 0}>
@@ -358,13 +354,6 @@ export function Journal({ account, signOut, offline }) {
       </div>
       <div className="dock">
         {day !== localDay() && <Meta>{tr(`Logging to ${day}`, `补记到 ${day}`)}</Meta>}
-        <div className="water-shortcuts">
-          <span>{tr('Water', '白水')}</span>
-          <button onClick={() => water(presetWater).catch(() => setNotice(tr('Could not save water. Try again.', '饮水未保存，请重试。')))}>+{presetWater} mL</button>
-          <button onClick={() => water(500).catch(() => setNotice(tr('Could not save water. Try again.', '饮水未保存，请重试。')))}>+500 mL</button>
-          {latestWater ? <button className="text" onClick={async () => { if (await forget(latestWater, false)) setRecentWater(null); }}>{tr('Undo', '撤销')}</button> :
-            <button className="text" onClick={() => push({ type: 'water' })}>{tr('Custom', '自定')}</button>}
-        </div>
         {menu === 'entry' && <nav className="menu stack" aria-label={tr('Manual or import', '手记或导入')}>
           <button onClick={() => editor('manual', 'food')}>{tr('Log food manually', '手记食物')}</button>
           <button onClick={() => editor('manual', 'drink')}>{tr('Log drink manually', '手记饮品')}</button>
@@ -418,6 +407,7 @@ export function Journal({ account, signOut, offline }) {
           save={async next => { if (page.apply) page.apply(next); else await persist(next); }} />;
       } else if (page.type === 'water') {
         screen = <WaterLog records={rows} settings={settings} config={signedConfig} back={close} onAdd={water}
+          onUndo={async item => { if (!(await forget(item, false))) throw new Error(tr('Could not undo water entry. Try again.', '撤销饮水失败，请重试。')); }}
           onSettings={changeSettings} onEdit={showRecord} onDrink={() => editor('manual', 'drink')} />;
       } else if (page.type === 'water-edit' && record) {
         screen = <WaterEdit record={record} close={close} save={async next => { await persist(next); close(); }}

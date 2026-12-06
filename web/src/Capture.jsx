@@ -106,18 +106,28 @@ export function Capture({ photos, onChange, mode, autoOpen = false, more = 4 }) 
   return <section className="capture" aria-label={tr('Capture and select photos', '拍照和选图')}>
     {camera ? <>
       <div className="viewfinder"><video ref={video} autoPlay playsInline muted /><p>{angle}</p></div>
-      <div className="chips">
-        <button type="button" className="primary" onClick={() => record()} disabled={busy}>{tr('Auto capture', '清晰后拍摄')}</button>
-        {!busy && <button type="button" onClick={() => record(true)}>{tr('Capture now', '立即拍摄')}</button>}
-        <button type="button" onClick={closeCamera}>{tr('Close camera', '关闭相机')}</button>
+      <div className="capture-controls">
+        <button type="button" className="primary" onClick={() => record()} disabled={busy}>
+          <Camera size={18} />
+          {busy ? tr('Holding steady…', '正在自动拍摄…') : tr('Auto capture', '清晰后自动拍')}
+        </button>
+        <div className="capture-secondary">
+          <button type="button" className="secondary" onClick={() => record(true)} disabled={busy}>{tr('Capture now', '立即拍一张')}</button>
+          <button type="button" className="secondary" onClick={closeCamera}><X size={16} />{tr('Close camera', '关闭相机')}</button>
+        </div>
       </div>
     </> : photos.length < more && <>
       <p className="muted">{angle}</p>
       {mode === 'overhead' && photos.length === 1 && <div className="angle-guide" aria-hidden="true"><img src={plate} alt="" /><img src={grip} alt="" /></div>}
-      <div className="chips">
-        <button type="button" onClick={openCamera} disabled={busy}><Camera size={18} />{photos.length ? tr('Take another', '加拍一张') : tr('Open camera', '打开相机')}</button>
-        <label className="secondary file">{tr('System camera', '系统相机')}<input type="file" accept="image/*" capture="environment" onChange={files} disabled={busy} /></label>
-        <label className="secondary file"><ImagePlus size={18} />{tr('Library', '相册')}<input type="file" accept="image/*" multiple={more > 1} onChange={files} disabled={busy} /></label>
+      <div className="capture-controls">
+        <button type="button" className="primary" onClick={openCamera} disabled={busy}>
+          <Camera size={18} />
+          {photos.length ? tr('Take another photo', '再拍一张') : tr('Open live camera', '打开实时相机')}
+        </button>
+        <div className="capture-secondary">
+          <label className="secondary file"><Camera size={16} />{tr('System camera', '系统相机')}<input type="file" accept="image/*" capture="environment" onChange={files} disabled={busy} /></label>
+          <label className="secondary file"><ImagePlus size={16} />{tr('Photo library', '从相册选')}<input type="file" accept="image/*" multiple={more > 1} onChange={files} disabled={busy} /></label>
+        </div>
       </div>
     </>}
     {photos.length > 0 && <div className="photo-grid">{photos.map((photo, index) => <div key={index}>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Droplet } from 'lucide-react';
+import { Bookmark, Droplet } from 'lucide-react';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
@@ -9,6 +9,7 @@ import { parseSkill } from '../shared/skills.js';
 import audit from '../shared/portion-audit.json';
 import recipe from '../shared/recipe-question.json';
 import { Amount, Meta, number, Top, time } from './ui.jsx';
+import { VesselIcon, WaterBottleProgress } from './WaterGraphics.jsx';
 
 export const builtInSkills = [audit, recipe].map(parseSkill);
 export const supplementNames = {
@@ -115,7 +116,7 @@ export function PendingDrink({ record, close, confirm, postpone, cancel, remove,
   </section>;
 }
 
-export function WaterLog({ records, settings, config, back, onAdd, onEdit, onDrink, onSettings }) {
+export function WaterLog({ records, settings, config, back, onAdd, onUndo, onEdit, onDrink, onSettings }) {
   const { tr } = useI18n();
   const [mode, setMode] = useState('');
   const [ml, setMl] = useState('');
@@ -127,7 +128,9 @@ export function WaterLog({ records, settings, config, back, onAdd, onEdit, onDri
   const [goal, setGoal] = useState(settings.waterGoal ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pour, setPour] = useState(null);
   const byDate = records.filter(record => !record.pending && recordItems(record).some(item => item.kind === 'drink' || item.kind === 'water'));
+  const latestWater = byDate.find(record => record.kind === 'water');
   const summary = summarize(byDate).fluid;
   const water = waterRange(weight);
   const valid = validAmount(amount(ml)) && Number(ml) > 0;
@@ -137,25 +140,47 @@ export function WaterLog({ records, settings, config, back, onAdd, onEdit, onDri
     catch (issue) { setError(issue.message); }
     finally { setBusy(false); }
   }
+  async function addWater(volume, note = '') {
+    await perform(async () => {
+      await onAdd(volume, note);
+      setPour({ id: crypto.randomUUID(), added: volume });
+    });
+  }
   return <section className="screen">
     <Top title={tr('Water log', '饮水记录')} back={back} />
     <div className="water-summary">
       <Droplet size={36} aria-hidden="true" />
       <strong>{number(summary.value)} mL</strong>
       <Meta>{settings.waterGoal ? tr(`Goal ${number(settings.waterGoal)} mL`, `目标 ${number(settings.waterGoal)} mL`) : tr('Set a water goal', '设置饮水目标')}</Meta>
-      {settings.waterGoal > 0 && <progress aria-label={tr('Water goal progress', '饮水目标进度')} value={summary.value ?? 0} max={settings.waterGoal} />}
     </div>
-    <div className="chips">
-      {[[250, tr('Small cup', '小杯')], [500, tr('Large cup', '大杯')], [550, tr('Bottle', '水瓶')], [1500, tr('Large bottle', '大瓶')]].map(([volume, name]) =>
-        <button key={volume} disabled={busy} onClick={() => perform(() => onAdd(volume))}>{name} +{volume} mL</button>)}
-      {settings.customWater > 0 && <button disabled={busy} onClick={() => perform(() => onAdd(settings.customWater))}>{tr('Saved', '常用水量')} {settings.customWater} mL</button>}
+    <WaterBottleProgress volume={summary.value} goal={settings.waterGoal} pour={pour} onSetGoal={() => setMode(mode === 'goal' ? '' : 'goal')} />
+    <div className="water-vessels">
+      {[
+        [250, tr('Small cup', '小杯'), '250 mL'],
+        [500, tr('Large cup', '大杯'), '500 mL'],
+        [550, tr('Bottle', '水瓶'), '550 mL'],
+        [1500, tr('Large bottle', '大瓶'), '1.5 L'],
+      ].map(([volume, name, label]) =>
+        <button key={volume} className="vessel-button" disabled={busy} onClick={() => addWater(volume)}>
+          <VesselIcon volume={volume} />
+          <span><small>{name}</small><strong>+{label}</strong></span>
+        </button>)}
     </div>
+    {settings.customWater > 0 && <button className="vessel-button vessel-custom" disabled={busy} onClick={() => addWater(settings.customWater)}>
+      <Bookmark size={18} aria-hidden="true" />
+      <span>{tr('Saved', '常用水量')}</span>
+      <strong>+{number(settings.customWater)} mL</strong>
+    </button>}
     <div className="chips">
       <button onClick={() => setMode(mode === 'custom' ? '' : 'custom')}>{tr('Custom', '自定')}</button>
       <button onClick={() => setMode(mode === 'photo' ? '' : 'photo')}>{tr('Estimate from photo', '拍照估水量')}</button>
       <button onClick={() => setMode(mode === 'goal' ? '' : 'goal')}>{tr('Goal', '目标')}</button>
       <button onClick={onDrink}>{tr('Coffee & drinks', '咖啡与饮品')}</button>
     </div>
+    {latestWater && onUndo && <div className="row">
+      <Meta>{tr(`Latest water: ${number(summarize([latestWater]).fluid.value)} mL`, `最近白水：${number(summarize([latestWater]).fluid.value)} mL`)}</Meta>
+      <button className="text" disabled={busy} onClick={() => perform(() => onUndo(latestWater))}>{tr('Undo', '撤销')}</button>
+    </div>}
     {mode === 'goal' && <div className="sheet stack">
       <Amount label={tr('Body weight (kg)', '体重 (kg)')} value={weight} onChange={setWeight} max={500} />
       {water && <><Meta>{tr(`Most adults get roughly ${water.low}-${water.high} mL/day from drinks; actual needs vary with activity.`, `一般成人从饮品获得约 ${water.low}–${water.high} mL／天，实际需求随活动等情况改变。`)}</Meta>
@@ -179,10 +204,12 @@ export function WaterLog({ records, settings, config, back, onAdd, onEdit, onDri
     </div>}
     {['custom', 'photo'].includes(mode) && <div className="stack">
       <Amount label={tr('Confirm volume (mL)', '确认水量 (mL)')} value={ml} onChange={setMl} />
-      {mode === 'custom' && <label className="check"><input type="checkbox" checked={savedShortcut} onChange={e => setSavedShortcut(e.target.checked)} />{tr('Save as home shortcut', '设为首页常用水量')}</label>}
+      {mode === 'custom' && <label className="check"><input type="checkbox" checked={savedShortcut} onChange={e => setSavedShortcut(e.target.checked)} />{tr('Save as quick amount', '设为常用水量')}</label>}
       <button className="primary" disabled={!valid || busy} onClick={() => perform(async () => {
-        await onAdd(Number(ml), mode === 'photo' ? memo : '');
-        if (savedShortcut && mode === 'custom') await onSettings({ ...settings, customWater: Number(ml) });
+        const added = Number(ml);
+        await onAdd(added, mode === 'photo' ? memo : '');
+        setPour({ id: crypto.randomUUID(), added });
+        if (savedShortcut && mode === 'custom') await onSettings({ ...settings, customWater: added });
         setMl(''); setEstimate(null); setSavedShortcut(false); setMode('');
       })}>{tr('Add', '添加')}</button>
     </div>}
