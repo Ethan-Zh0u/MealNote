@@ -1,75 +1,100 @@
-# FitTwin Food Journal
+<p align="center">
+  <img src="./public/journal-512.png" width="108" alt="FitTwin Food Journal app icon">
+</p>
 
-FitTwin Food Journal (Meal Scan / Meal Note) is a mobile web app for logging daily meals, drinks, water, and sports supplements. You can snap a photo for an AI estimate, scan a nutrition label on your phone, or type entries by hand. The interface defaults to English and includes a language switch at the top for Chinese.
+<h1 align="center">FitTwin Food Journal</h1>
+
+<p align="center">
+  A mobile-first PWA for logging daily meals, drinks, water, and sports supplements with AI photo estimates, on-device label OCR, and conversational Ask AI.
+</p>
+
+<p align="center">
+  <a href="https://fittwin-journal.fittwin-mealnote.workers.dev"><img src="https://img.shields.io/badge/Live_App-Open_Journal-a63d22?style=for-the-badge" alt="Live App"></a>
+  <img src="https://img.shields.io/badge/Platform-iOS_%26_Android_PWA-3d352e?style=for-the-badge" alt="Platform">
+  <img src="https://img.shields.io/badge/Language-EN_%2F_%E4%B8%AD%E6%96%87-6b6157?style=for-the-badge" alt="Bilingual">
+  <img src="https://img.shields.io/badge/Runtime-Cloudflare_Workers_%2B_D1-c2593a?style=for-the-badge" alt="Cloudflare Workers">
+</p>
+
+<p align="center">
+  <a href="#try-it-on-your-phone">Try on Phone</a> ·
+  <a href="#install-as-a-phone-app">Install PWA</a> ·
+  <a href="#features-at-a-glance">Features</a> ·
+  <a href="#illustrated-walkthrough">Walkthrough</a>
+</p>
+
+---
 
 ## Try it on your phone
 
-The app is deployed on Cloudflare Workers and runs online around the clock:
+| Access | Details |
+| :--- | :--- |
+| **Live URL** | https://fittwin-journal.fittwin-mealnote.workers.dev |
+| **Team invite code** | `D31-l6tabO07PtVnq9cu` |
+| **Languages** | Defaults to English with a one-tap Chinese switch at the top |
+| **Account & sync** | Sign up with your own username and password. Entries and settings sync across your devices and remain viewable offline. |
 
-- URL: https://fittwin-journal.fittwin-mealnote.workers.dev
-- Invite code: `D31-l6tabO07PtVnq9cu`
-
-If you are opening the app from mainland China, turn on a VPN or proxy before visiting the `*.workers.dev` link, and open it in Safari or Chrome (avoid WeChat's built-in browser). Without a VPN or proxy on a restricted network, the page can stall on a black or blank screen while waiting to connect.
-
-Wait for the sign-in screen to finish loading, select Create account, enter the invite code, and pick your own username and password. Each person gets a separate account. Your meal records and photos stay on your own device; the server does not store them.
+> [!NOTE]
+> Opening from mainland China requires a VPN or proxy before visiting `*.workers.dev`. Use **Safari** on iPhone or **Chrome / Edge** on Android rather than WeChat's built-in browser. Without a proxy on a restricted network, the page can stall while connecting.
 
 ### Install as a phone app
 
-After the page loads in your browser, add it to your home screen to run it full-screen like a standalone app:
+Add FitTwin to your home screen to run it full-screen like a native app:
 
-iPhone (use Safari; avoid WeChat's built-in browser):
+<table>
+  <tr>
+    <th align="left" width="50%">iPhone (Safari)</th>
+    <th align="left" width="50%">Android (Chrome / Edge)</th>
+  </tr>
+  <tr>
+    <td valign="top">
+      <ol>
+        <li>Open the live URL in <b>Safari</b> and wait for the page to render.</li>
+        <li>Tap <b>Share</b> in the bottom toolbar.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b> and launch FitTwin from your home screen.</li>
+      </ol>
+    </td>
+    <td valign="top">
+      <ol>
+        <li>Open the live URL in <b>Chrome</b> or <b>Edge</b> and wait for the page to render.</li>
+        <li>Tap the browser menu (three dots) in the top-right corner.</li>
+        <li>Select <b>Install app</b> or <b>Add to Home screen</b>.</li>
+        <li>Or after signing in, open <b>Settings → Install web app</b>.</li>
+      </ol>
+    </td>
+  </tr>
+</table>
 
-1. Open https://fittwin-journal.fittwin-mealnote.workers.dev in Safari (with a VPN or proxy enabled if needed) and wait until the page renders.
-2. Tap Share in the bottom toolbar (the square icon with an upward arrow).
-3. Scroll down, select Add to Home Screen, and tap Add in the top-right corner.
-4. Open FitTwin from the new icon on your home screen.
+Once signed in online, you can browse and edit saved entries offline. AI photo estimates and open Ask AI questions require an internet connection.
 
-Android (Chrome or Edge):
+## Features at a glance
 
-1. Open https://fittwin-journal.fittwin-mealnote.workers.dev in Chrome or Edge (with a VPN or proxy enabled if needed) and wait until the page renders.
-2. Open the browser menu (the three-dot button in the top-right corner).
-3. Select Install app or Add to Home screen and confirm.
-4. Once signed in, scroll to the bottom of the home screen, open **Settings**, and select **Install web app**.
-
-Once you have signed in and opened the app online, you can still view and edit your local journal offline. AI photo estimates and open questions require an internet connection (and a VPN or proxy where `*.workers.dev` is blocked).
-
-## Main features
-
-### Log food or a drink
-
-Tap **Food** or **Drinks** below the calendar. Choose **Take photo** to use the full-screen camera or pick a picture from your library. For a meal, choose **Single** or **Two angles**. Take the second shot from the side, keeping the same plate in view.
-
-Review the photo, crop or rotate it if needed, then tap **Identify food** or **Identify drink** to send it to DeepSeek. If the app finds several items, check the ones you had. Tap **Save to journal** when the preview looks right.
-
-Use **Scan label** for a package or cup sticker. For a printed nutrition table, you can read it on your device and confirm the units before applying the values. You can also use the food and drink lists to enter items by hand. **Food** includes an option to upload an order screenshot.
-
-### Ask AI
-
-Open **Ask AI** from the screen you're using. You can ask a question or describe a change in your own words.
-
-- In a preview, say "I ate half the rice." Check the new amount, apply it to the preview, then save the meal. In a saved entry, confirming the change updates that entry.
-- In **Drinks**, try "Save a large Luckin Americano as a shortcut." Check the drink and tap **Save shortcut**. Each tap on that shortcut in **Drinks** or **Water** logs one full drink for the selected day.
-- In **Today's advice**, try "What if I lift tonight?" Then ask what to have for dinner or how to plan tomorrow's meals. You can describe food you forgot to log as part of the discussion. To add it to the journal, ask to log it and confirm the preview.
-
-Ask AI uses the selected date, device time, recorded portions and nutrient totals, and up to four recent exchanges. For a single meal, the other entries form a separate subtotal. Meal planning and questions that weigh training, timing and intake use DeepSeek's thinking mode. Checking a portion or logging against a saved shortcut uses the amounts already in the journal.
-
-Ask for a brand's label or current sports nutrition guidance to search the web. A new branded entry or shortcut can also use published label details. Only the public product name or research topic goes to DeepSeek Search. Open the links under the answer or preview to check its sources. For a product with several versions, confirm the flavor or product line before using the label values. Meal breakdown also lets you run built-in or imported JSON skills on selected meal details.
-
-### Water and training supplements
-
-Open **Water** to add a glass or bottle, undo the latest water entry, set a goal or estimate bottle volume from a photo. If you're still drinking, you can confirm the amount later. Pending drinks enter the daily totals when you confirm them. Servers with Web Push enabled can also send a reminder after 20 minutes.
-
-Under **Drinks**, choose **Protein powder**, **Creatine** or **Energy gel**. You can log a serving count, enter a recipe from the package, or reuse a saved recipe.
-
-### Daily nutrition and account
-
-The home chart shows protein, carbs, fat and fiber. Open **Daily nutrition** for the full chart and tap the caffeine bar to see its sources. A dash means the value is unknown. An asterisk marks a subtotal that covers only some items.
-
-To sign out, scroll to the bottom of the home screen and choose **Sign out** beside your account name or in **Settings**.
+<table>
+  <tr>
+    <td valign="top" width="50%">
+      <h3>Photo &amp; Label Logging</h3>
+      Snap one overhead shot or use <b>Two angles</b> (overhead + side) for AI meal estimation. Scan printed nutrition tables on-device with OCR, upload order screenshots, or pick from the built-in food and drink catalog.
+    </td>
+    <td valign="top" width="50%">
+      <h3>Context-Aware Ask AI</h3>
+      Edit portions in plain language (<code>"I ate half the rice"</code>), save one-tap drink shortcuts, plan meals around workouts with DeepSeek thinking mode, and check cited brand labels or sports nutrition research.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top" width="50%">
+      <h3>Hydration &amp; Supplements</h3>
+      Log water with quick vessel buttons, undo the latest water entry, estimate bottle volume from a photo, or track pending drinks. Log <b>Protein powder</b>, <b>Creatine</b>, and <b>Energy gel</b> by scoop, serving, or grams.
+    </td>
+    <td valign="top" width="50%">
+      <h3>Daily Nutrition Overview</h3>
+      Track all 7 daily metrics in one row on the home screen (protein, carbs, fat, fiber, sugar, sodium, caffeine). Open <b>Daily nutrition</b> for reference scales and caffeine sources. A dash marks unknown values; an asterisk marks partial totals.
+    </td>
+  </tr>
+</table>
 
 ## Illustrated walkthrough
 
-### Log a meal from photos
+### 1. Log a meal from photos
 
 ```mermaid
 flowchart TD
@@ -78,32 +103,33 @@ flowchart TD
     Framing -->|Two angles| Pair["Take an overhead photo, then a side photo"]
     Overhead --> Review["Review photos → Identify food"]
     Pair --> Review
-    Review --> Estimate["Check the detected items and estimated portions"]
+    Review --> Estimate["Check detected items and estimated portions"]
     Estimate --> Save["Save to journal"]
 ```
 
-| First photo | Second photo in **Two angles** mode |
-| --- | --- |
-| <img src="./src/assets/plate.png" width="280" alt="Line drawing of a plate with rice and vegetables"> | <img src="./src/assets/grip.png" width="280" alt="Line drawing of a hand holding a phone with its camera facing down"> |
-| Hold the phone above the plate so the whole serving fits in the frame. | Leave the plate in place, move the phone to the side, and aim the camera at the same serving. |
+| Step 1: Overhead shot | Step 2: Side shot in **Two angles** mode |
+| :---: | :---: |
+| <img src="./src/assets/plate.png" width="260" alt="Line drawing of a plate with rice and vegetables"> | <img src="./src/assets/grip.png" width="260" alt="Line drawing of a hand holding a phone with its camera facing down"> |
+| Hold the phone directly above the plate so the whole meal fits in the frame. | Keep the plate in place, move the phone to the side, and aim the lens at the same serving. |
 
-1. Choose the meal date on the home screen. Open **Food** and tap **Take photo**.
-2. Review the photos and tap **Identify food**. When several items appear, keep the items you ate selected.
-3. Check the estimated portions. If you know how much you ate, open **Ask AI**, state the amount and tap **Apply to preview** after checking the proposed change.
-4. Tap **Save to journal**. Find the saved meal under **Today's entries** or **Entries** for the selected date.
+1. Tap **Food** or **Drinks** below the calendar (when browsing a past date, top buttons default to today; use the backfill bar below them to add to a past date).
+2. Take one or two photos, crop or rotate if needed, then tap **Identify food** or **Identify drink**.
+3. Keep the items you actually had checked. To adjust an amount before saving, open **Ask AI**, state the portion, and tap **Apply to preview**.
+4. Tap **Save to journal**. For an existing picture, use **Food → Photos & orders → Meal photo**.
 
-For an existing photo, open **Food → Photos & orders → Meal photo**, select your picture and tap **Estimate meal**. Then review the portions and save the result.
-
-### Correct a portion after saving
+### 2. Correct a portion or save a drink shortcut with Ask AI
 
 ```mermaid
-flowchart TD
-    Entry["Open the saved meal"] --> Ask["Ask AI → Give the amount you ate"]
-    Ask --> Preview["Check the proposed portion"]
+flowchart LR
+    Entry["Open saved meal"] --> Ask["Ask AI → State actual portion"]
+    Ask --> Preview["Review before/after card"]
     Preview --> Confirm["Confirm change"]
-    Confirm --> Details["Check the portion in Meal details"]
+    Confirm --> Details["Updated in Meal details"]
 ```
 
-1. Choose the meal date, open the saved entry and tap **Ask AI**.
-2. Name the food and give the amount you ate. For example, type “Change the rice I ate to 120 g.”
-3. Check that the preview shows **120 g** for the rice, then tap **Confirm change**. Return to **Meal details** to check the updated portion. Expand **Meal breakdown** to see the original estimate and the portion change.
+- **Adjust a meal**: Open a saved entry, tap **Ask AI**, and type `"Change the rice I ate to 120 g"`. Review the before/after card and tap **Confirm change**.
+- **Save a drink shortcut**: In **Drinks**, ask `"Save a large Luckin Americano as a shortcut"` and tap **Save shortcut**. Next time, one tap in **Drinks** or **Water** logs the full cup.
+- **Plan around training**: Open **Today's advice** and ask `"What if I lift tonight?"` or `"What should I have for dinner?"`. Ask AI uses your selected date, device time, recorded totals, recent 7-day summary, and up to four recent turns.
+
+> [!TIP]
+> Only public product names or general research topics are sent to web search. Open the source links below an answer or preview to inspect cited labels, and run built-in or imported JSON skills from **Meal breakdown**.
