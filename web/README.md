@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/journal-512.png" width="108" alt="FitTwin Food Journal app icon">
+  <img src="./public/journal-icon-rounded.png" width="108" alt="FitTwin Food Journal app icon">
 </p>
 
 <h1 align="center">FitTwin Food Journal</h1>

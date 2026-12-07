@@ -137,12 +137,29 @@ def render():
     return image.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+def round_corners(image, radius_ratio=0.225):
+    """Apply smooth supersampled iOS-style rounded corners for README/web display."""
+    w, h = image.size
+    hi_w, hi_h = w * SCALE, h * SCALE
+    mask = Image.new('L', (hi_w, hi_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [0, 0, hi_w - 1, hi_h - 1],
+        radius=int(round(min(hi_w, hi_h) * radius_ratio)),
+        fill=255,
+    )
+    mask = mask.resize((w, h), Image.LANCZOS)
+    rounded = image.copy()
+    rounded.putalpha(mask)
+    return rounded
+
+
 def main():
     out = ROOT / 'web' / 'public'
     icon = render()
     icon.save(out / 'journal-512.png')
     icon.resize((192, 192), Image.LANCZOS).save(out / 'journal-192.png')
-    print(f'Wrote journal-512.png and journal-192.png to {out}')
+    round_corners(icon).save(out / 'journal-icon-rounded.png')
+    print(f'Wrote journal-512.png, journal-192.png, and journal-icon-rounded.png to {out}')
 
 
 if __name__ == '__main__':
