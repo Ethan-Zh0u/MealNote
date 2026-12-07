@@ -66,3 +66,44 @@ Under **Drinks**, choose **Protein powder**, **Creatine** or **Energy gel**. You
 The home chart shows protein, carbs, fat and fiber. Open **Daily nutrition** for the full chart and tap the caffeine bar to see its sources. A dash means the value is unknown. An asterisk marks a subtotal that covers only some items.
 
 To sign out, scroll to the bottom of the home screen and choose **Sign out** beside your account name or in **Settings**.
+
+## Illustrated walkthrough
+
+### Log a meal from photos
+
+```mermaid
+flowchart TD
+    Food["Food → Take photo"] --> Framing{"Single or Two angles?"}
+    Framing -->|Single| Overhead["Take one overhead photo"]
+    Framing -->|Two angles| Pair["Take an overhead photo, then a side photo"]
+    Overhead --> Review["Review photos → Identify food"]
+    Pair --> Review
+    Review --> Estimate["Check the detected items and estimated portions"]
+    Estimate --> Save["Save to journal"]
+```
+
+| First photo | Second photo in **Two angles** mode |
+| --- | --- |
+| <img src="./src/assets/plate.png" width="280" alt="Line drawing of a plate with rice and vegetables"> | <img src="./src/assets/grip.png" width="280" alt="Line drawing of a hand holding a phone with its camera facing down"> |
+| Hold the phone above the plate so the whole serving fits in the frame. | Leave the plate in place, move the phone to the side, and aim the camera at the same serving. |
+
+1. Choose the meal date on the home screen. Open **Food** and tap **Take photo**.
+2. Review the photos and tap **Identify food**. When several items appear, keep the items you ate selected.
+3. Check the estimated portions. If you know how much you ate, open **Ask AI**, state the amount and tap **Apply to preview** after checking the proposed change.
+4. Tap **Save to journal**. Find the saved meal under **Today's entries** or **Entries** for the selected date.
+
+For an existing photo, open **Food → Photos & orders → Meal photo**, select your picture and tap **Estimate meal**. Then review the portions and save the result.
+
+### Correct a portion after saving
+
+```mermaid
+flowchart TD
+    Entry["Open the saved meal"] --> Ask["Ask AI → Give the amount you ate"]
+    Ask --> Preview["Check the proposed portion"]
+    Preview --> Confirm["Confirm change"]
+    Confirm --> Details["Check the portion in Meal details"]
+```
+
+1. Choose the meal date, open the saved entry and tap **Ask AI**.
+2. Name the food and give the amount you ate. For example, type “Change the rice I ate to 120 g.”
+3. Check that the preview shows **120 g** for the rice, then tap **Confirm change**. Return to **Meal details** to check the updated portion. Expand **Meal breakdown** to see the original estimate and the portion change.
