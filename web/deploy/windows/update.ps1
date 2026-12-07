@@ -2,7 +2,7 @@
 param(
     [string]$InstallRoot = "C:\FitTwinFoodJournal",
     [string]$RepoUrl = "https://github.com/Nitto793/FitTwin_Ressearch.git",
-    [string]$Branch = "release/food-journal-web",
+    [string]$Branch = "main",
     [string]$ServiceTaskName = "FitTwinFoodJournal-Service",
     [int]$KeepReleases = 3,
     [switch]$Force
@@ -203,13 +203,13 @@ try {
     New-Item -ItemType Directory -Force -Path $tmpDir, $tmpExtract, $newReleaseDir | Out-Null
 
     & git -c "safe.directory=$repoDirGit" -C $repoDir archive --format=zip -o $tmpZip "origin/$Branch" -- `
-        "PredictionEngine/formats/MealScan/web"
+        "PredictionEngine/Ethan/MealNote/web"
     if ($LASTEXITCODE -ne 0) { throw "git archive failed with exit code $LASTEXITCODE" }
 
     Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
 
-    $extractedMealScan = Join-Path $tmpExtract "PredictionEngine\formats\MealScan"
-    Move-Item -Path (Join-Path $extractedMealScan "web") -Destination (Join-Path $newReleaseDir "web")
+    $extractedMealNote = Join-Path $tmpExtract "PredictionEngine\Ethan\MealNote"
+    Move-Item -Path (Join-Path $extractedMealNote "web") -Destination (Join-Path $newReleaseDir "web")
 
     $newWebDir = Join-Path $newReleaseDir "web"
     Push-Location $newWebDir

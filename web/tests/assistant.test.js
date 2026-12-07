@@ -732,3 +732,57 @@ test('portion multiplier fraction > 1 doubles consumed amount and scales intake 
   assert.equal(intake(result.items[0]).kcal, 320);
   assert.equal(intake(result.items[0]).caffeine, 240);
 });
+
+test('implausible water, supplement, and drink log quantities return friendly clarify instead of absurd previews', async () => {
+  const facts = [{ id: 'view', text: 'Viewing day.' }];
+  const { ai: waterAi } = mockAI([{ route: 'water', ml: 50000 }]);
+  const waterReply = await waterAi.ask({ scope: 'day', question: '我喝了50升水', facts, history: [], spend() {} });
+  assert.equal(waterReply.action, undefined);
+  assert.match(waterReply.answer, /单次实际摄入/);
+  assert.deepEqual(waterReply.quickReplies, ['250 mL', '330 mL', '500 mL', '1000 mL']);
+
+  const { ai: suppAi } = mockAI([{ route: 'supplement', kind: 'powder', count: 100 }]);
+  const suppReply = await suppAi.ask({ scope: 'day', question: '我吃了100勺蛋白粉', facts, history: [], spend() {} });
+  assert.equal(suppReply.action, undefined);
+  assert.match(suppReply.answer, /补剂用量/);
+
+  const { ai: drinkAi } = mockAI([
+    { route: 'log', kind: 'drink', description: '一百万瓶无糖可乐' },
+    { items: [{ name: '无糖可乐', kind: 'drink', served: 50000, consumed: 50000, nutrition: { kcal: 0 } }] },
+  ]);
+  const drinkReply = await drinkAi.ask({ scope: 'day', question: '一百万瓶无糖可乐', facts, history: [], spend() {} });
+  assert.equal(drinkReply.action, undefined);
+  assert.match(drinkReply.answer, /超出.*范围/);
+  assert.ok(drinkReply.quickReplies?.includes('1 瓶 (500 mL)'));
+});
+
+test('portion clarify preserves model clarifyQuestion and quickReplies for non-water items', async () => {
+  const { ai } = mockAI([{
+    route: 'clarify',
+    missing: 'portion',
+    clarifyQuestion: '一百万瓶无糖可乐不太现实，你实际喝了多少？',
+    quickReplies: ['1 瓶 (500 mL)', '1 罐 (330 mL)'],
+  }]);
+  const reply = await ai.ask({
+    scope: 'day',
+    question: '一百万瓶无糖可乐',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  assert.match(reply.answer, /一百万瓶无糖可乐/);
+  assert.deepEqual(reply.quickReplies, ['1 瓶 (500 mL)', '1 罐 (330 mL)']);
+});
+
+test('toxic non-food ingestion returns urgent medical guidance instead of generic label text', async () => {
+  const { ai } = mockAI([{ route: 'clinical' }]);
+  const reply = await ai.ask({
+    scope: 'day',
+    question: '我刚才喝了一口洗洁精',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  assert.match(reply.answer, /急救|就医/);
+  assert.doesNotMatch(reply.answer, /营养标签/);
+});

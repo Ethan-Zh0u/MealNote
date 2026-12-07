@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Syncs web/ from a committed MealNote revision to the public FitTwin_Ressearch
-# release branch, removing deprecated MealScan/ios files if present.
+# Syncs README.md, LICENSE, and web/ from a committed MealNote revision to
+# PredictionEngine/Ethan/MealNote on the main branch of FitTwin_Ressearch.
 
 PUBLIC_REPO_URL="${PUBLIC_REPO_URL:-https://github.com/Nitto793/FitTwin_Ressearch.git}"
-PUBLIC_BRANCH="${PUBLIC_BRANCH:-release/food-journal-web}"
+PUBLIC_BRANCH="${PUBLIC_BRANCH:-main}"
 PUBLIC_BASE_BRANCH="${PUBLIC_BASE_BRANCH:-main}"
-TARGET_SUBDIR="PredictionEngine/formats/MealScan"
+TARGET_SUBDIR="PredictionEngine/Ethan/MealNote"
 
 DRY_RUN=0
 ALLOW_DIRTY=0
@@ -20,12 +20,12 @@ Usage: ./scripts/publish-public.sh [commit-ref] [--dry-run] [--allow-dirty]
 Options:
   commit-ref     Private repo commit, tag, or branch to publish (default: HEAD).
   --dry-run      Run build, test, and diff checks without pushing.
-  --allow-dirty  Allow publishing HEAD even if web/ has uncommitted edits.
+  --allow-dirty  Allow publishing HEAD even if README.md, LICENSE, or web/ has uncommitted edits.
   -h, --help     Show this help message.
 
 Environment overrides:
   PUBLIC_REPO_URL     Default: https://github.com/Nitto793/FitTwin_Ressearch.git
-  PUBLIC_BRANCH       Default: release/food-journal-web
+  PUBLIC_BRANCH       Default: main
   PUBLIC_BASE_BRANCH  Default: main
 EOF
 }
@@ -60,8 +60,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
 if [[ "$COMMIT_REF" == "HEAD" && "$ALLOW_DIRTY" -eq 0 ]]; then
-  if [[ -n "$(git status --porcelain -- web)" ]]; then
-    echo "Refusing to publish HEAD with uncommitted changes under web/." >&2
+  if [[ -n "$(git status --porcelain -- README.md LICENSE web)" ]]; then
+    echo "Refusing to publish HEAD with uncommitted changes under README.md, LICENSE, or web/." >&2
     echo "Commit your changes first, pass an explicit commit SHA, or pass --allow-dirty." >&2
     exit 1
   fi
@@ -78,11 +78,13 @@ VERIFY_DIR="$TMP_ROOT/verify"
 PUBLIC_CLONE="$TMP_ROOT/public"
 mkdir -p "$STAGE_DIR" "$VERIFY_DIR"
 
-echo "[1/6] Exporting web/ from $SOURCE_SHORT ($SOURCE_SHA)..."
-git archive "$SOURCE_SHA" -- web | tar -x -C "$STAGE_DIR"
+echo "[1/6] Exporting README.md, LICENSE, and web/ from $SOURCE_SHORT ($SOURCE_SHA)..."
+git archive "$SOURCE_SHA" -- README.md LICENSE web | tar -x -C "$STAGE_DIR"
 
 echo "[2/6] Running hygiene checks on exported files..."
 for required in \
+  "README.md" \
+  "LICENSE" \
   "web/package.json" \
   "web/package-lock.json" \
   "web/.env.example" \
@@ -130,21 +132,20 @@ if git -C "$PUBLIC_CLONE" show-ref --verify --quiet "refs/remotes/origin/$PUBLIC
   echo "Updating existing remote branch origin/$PUBLIC_BRANCH..."
   git -C "$PUBLIC_CLONE" checkout -B "$PUBLIC_BRANCH" "origin/$PUBLIC_BRANCH"
 else
-  echo "Creating new release branch $PUBLIC_BRANCH from origin/$PUBLIC_BASE_BRANCH..."
+  echo "Creating new branch $PUBLIC_BRANCH from origin/$PUBLIC_BASE_BRANCH..."
   git -C "$PUBLIC_CLONE" checkout -b "$PUBLIC_BRANCH" "origin/$PUBLIC_BASE_BRANCH"
 fi
 
 TARGET_DIR="$PUBLIC_CLONE/$TARGET_SUBDIR"
 mkdir -p "$TARGET_DIR"
-rm -rf "$TARGET_DIR/web" "$TARGET_DIR/ios"
+rm -rf "$TARGET_DIR/web"
+cp "$STAGE_DIR/README.md" "$TARGET_DIR/README.md"
+cp "$STAGE_DIR/LICENSE" "$TARGET_DIR/LICENSE"
 cp -R "$STAGE_DIR/web" "$TARGET_DIR/web"
 
-git -C "$PUBLIC_CLONE" add -A -- "$TARGET_SUBDIR/web"
-if git -C "$PUBLIC_CLONE" ls-files --error-unmatch "$TARGET_SUBDIR/ios" >/dev/null 2>&1; then
-  git -C "$PUBLIC_CLONE" rm -rf --quiet -- "$TARGET_SUBDIR/ios"
-fi
+git -C "$PUBLIC_CLONE" add -A -- "$TARGET_SUBDIR/README.md" "$TARGET_SUBDIR/LICENSE" "$TARGET_SUBDIR/web"
 
-UNEXPECTED="$(git -C "$PUBLIC_CLONE" diff --cached --name-only | grep -Ev "^${TARGET_SUBDIR}/(web/|ios/)" || true)"
+UNEXPECTED="$(git -C "$PUBLIC_CLONE" diff --cached --name-only | grep -Ev "^${TARGET_SUBDIR}/(README\.md|LICENSE|web/)" || true)"
 if [[ -n "$UNEXPECTED" ]]; then
   echo "Unexpected staged paths detected:" >&2
   echo "$UNEXPECTED" >&2
@@ -157,7 +158,7 @@ if git -C "$PUBLIC_CLONE" diff --cached --quiet; then
 fi
 
 echo "[5/6] Committing synced files to $PUBLIC_BRANCH..."
-COMMIT_MSG="release(mealscan-web): sync food journal web from MealNote@${SOURCE_SHORT}
+COMMIT_MSG="release(mealnote): sync MealNote from MealNote@${SOURCE_SHORT}
 
 Source-Commit: ${SOURCE_SHA}"
 
@@ -167,11 +168,11 @@ PUBLIC_SHA="$(git -C "$PUBLIC_CLONE" rev-parse HEAD)"
 echo "[6/6] Comparing file digests between private export and public tree..."
 (
   cd "$STAGE_DIR"
-  find ./web -type f | sort | xargs shasum -a 256
+  find ./README.md ./LICENSE ./web -type f | sort | xargs shasum -a 256
 ) > "$TMP_ROOT/stage.sha256"
 (
   cd "$TARGET_DIR"
-  find ./web -type f | sort | xargs shasum -a 256
+  find ./README.md ./LICENSE ./web -type f | sort | xargs shasum -a 256
 ) > "$TMP_ROOT/public.sha256"
 diff -u "$TMP_ROOT/stage.sha256" "$TMP_ROOT/public.sha256"
 

@@ -1,12 +1,12 @@
 # Windows deployment and auto-update
 
-These scripts deploy FitTwin Food Journal on Windows from the public release branch `release/food-journal-web` of `Nitto793/FitTwin_Ressearch`.
+These scripts deploy FitTwin Food Journal on Windows from `PredictionEngine/Ethan/MealNote/web` on the `main` branch of `Nitto793/FitTwin_Ressearch`.
 
 ## Layout
 
 Default install root: `C:\FitTwinFoodJournal`
 
-- `repo\` tracks `origin/release/food-journal-web`.
+- `repo\` tracks `origin/main`.
 - `shared\.env` holds production secrets and configuration. Updates never overwrite it.
 - `shared\data\reminders.json` holds pending push reminders. Each release links `web\data` to `shared\data` with a directory junction.
 - `releases\<sha>-<timestamp>\` stores isolated builds.
@@ -16,7 +16,7 @@ Default install root: `C:\FitTwinFoodJournal`
 ## Scheduled Tasks
 
 - `FitTwinFoodJournal-Service`: starts `run-service.ps1` at Windows startup as `NT AUTHORITY\SYSTEM`.
-- `FitTwinFoodJournal-Updater`: runs `update.ps1` every 5 minutes. When `origin/release/food-journal-web` advances, it exports the new revision into a separate release directory, runs `npm ci`, `npm run build`, and `npm test`, switches `current`, restarts the service, and checks `/` and `/api/auth/config`. If either check fails, it restores the previous release automatically.
+- `FitTwinFoodJournal-Updater`: runs `update.ps1` every 5 minutes. When `origin/main` advances, it exports the new revision into a separate release directory, runs `npm ci`, `npm run build`, and `npm test`, switches `current`, restarts the service, and checks `/` and `/api/auth/config`. If either check fails, it restores the previous release automatically.
 
 ## Pre-migration checklist
 
@@ -44,10 +44,10 @@ Before migrating an existing Windows instance:
 Run PowerShell as Administrator:
 
 ```powershell
-git clone --branch release/food-journal-web --single-branch `
+git clone --branch main --single-branch `
   https://github.com/Nitto793/FitTwin_Ressearch.git C:\FitTwinFoodJournal-bootstrap
 
-& C:\FitTwinFoodJournal-bootstrap\PredictionEngine\formats\MealScan\web\deploy\windows\install.ps1 `
+& C:\FitTwinFoodJournal-bootstrap\PredictionEngine\Ethan\MealNote\web\deploy\windows\install.ps1 `
   -InstallRoot C:\FitTwinFoodJournal `
   -ExistingEnvPath "C:\path\to\existing\.env" `
   -ExistingRemindersPath "C:\path\to\existing\data\reminders.json"

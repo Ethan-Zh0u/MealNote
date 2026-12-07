@@ -2,7 +2,7 @@
 param(
     [string]$InstallRoot = "C:\FitTwinFoodJournal",
     [string]$RepoUrl = "https://github.com/Nitto793/FitTwin_Ressearch.git",
-    [string]$Branch = "release/food-journal-web",
+    [string]$Branch = "main",
     [string]$ExistingEnvPath = "",
     [string]$ExistingRemindersPath = "",
     [string]$ServiceTaskName = "FitTwinFoodJournal-Service",

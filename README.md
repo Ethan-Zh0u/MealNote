@@ -172,7 +172,7 @@ flowchart LR
 | `web/worker/` | Cloudflare Worker entrypoint ([web/worker/index.js](web/worker/index.js)) backed by D1 (`fittwin-journal-db`) and static assets |
 | `web/server/` | Node.js and Express server ([web/server/start.js](web/server/start.js)) backed by PostgreSQL with optional Web Push |
 | `web/tests/` | Node test suite covering storage, sync, nutrition rules, Ask AI scenarios, API contracts, and the Worker |
-| `scripts/publish-public.sh` | Exports `web/` from a committed revision, runs hygiene/build/test checks, and syncs to `Nitto793/FitTwin_Ressearch` |
+| `scripts/publish-public.sh` | Exports `README.md`, `LICENSE`, and `web/` from a committed revision, runs hygiene/build/test checks, and syncs to `Nitto793/FitTwin_Ressearch` |
 
 ### Local development & testing
 
@@ -194,7 +194,7 @@ Deploy the Cloudflare Worker (`fittwin-journal`, configured in [web/wrangler.jso
 npx wrangler deploy
 ```
 
-Set `DEEPSEEK_API_KEY` and `SESSION_SECRET` as Cloudflare Worker secrets before deploying (optionally set `JOURNAL_INVITE_CODE` if you want invite-only sign-up). To sync committed changes under `web/` to `PredictionEngine/formats/MealScan/web` on `Nitto793/FitTwin_Ressearch` (`release/food-journal-web`), run from the repository root:
+Set `DEEPSEEK_API_KEY` and `SESSION_SECRET` as Cloudflare Worker secrets before deploying (optionally set `JOURNAL_INVITE_CODE` if you want invite-only sign-up). To sync committed changes (`README.md`, `LICENSE`, and `web/`) to `PredictionEngine/Ethan/MealNote` on `Nitto793/FitTwin_Ressearch` (`main`), run from the repository root:
 
 ```sh
 ./scripts/publish-public.sh
