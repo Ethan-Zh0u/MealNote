@@ -118,10 +118,9 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
   const { tr } = useI18n();
   const video = useRef(null);
   const stream = useRef(null);
-  const dialog = useRef(null);
   const mounted = useRef(false);
   const flashTimer = useRef(0);
-  const readyFrame = useRef(0);
+  const readyTimer = useRef(0);
   const [live, setLive] = useState(false);
   const [flashing, setFlashing] = useState(false);
   const generation = useRef(0);
@@ -135,7 +134,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
 
   function stop() {
     generation.current++;
-    cancelAnimationFrame(readyFrame.current);
+    clearTimeout(readyTimer.current);
     stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
     if (video.current) video.current.srcObject = null;
@@ -143,21 +142,38 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
   function markLive() {
     const el = video.current;
     if (!el || !el.videoWidth || !el.videoHeight) return;
-    cancelAnimationFrame(readyFrame.current);
-    readyFrame.current = requestAnimationFrame(() => {
-      readyFrame.current = requestAnimationFrame(() => {
-        if (mounted.current && stream.current && video.current?.videoWidth) setLive(true);
-      });
-    });
+    const ticket = generation.current;
+    clearTimeout(readyTimer.current);
+    const reveal = () => {
+      if (mounted.current && generation.current === ticket && stream.current && video.current?.videoWidth) {
+        setLive(true);
+      }
+    };
+    if (typeof el.requestVideoFrameCallback === 'function') {
+      let frames = 0;
+      const waitFrames = () => {
+        if (generation.current !== ticket) return;
+        frames += 1;
+        if (frames >= 4) {
+          readyTimer.current = setTimeout(reveal, 120);
+        } else {
+          el.requestVideoFrameCallback(waitFrames);
+        }
+      };
+      el.requestVideoFrameCallback(waitFrames);
+      readyTimer.current = setTimeout(reveal, 550);
+    } else {
+      readyTimer.current = setTimeout(reveal, 350);
+    }
   }
   useEffect(() => {
     if (!camera) return;
     setLive(false);
-    const modal = dialog.current;
     const ticket = generation.current;
-    modal.showModal();
     const hide = () => { if (document.hidden) setCamera(false); };
+    const onKey = e => { if (e.key === 'Escape') closeCamera(); };
     document.addEventListener('visibilitychange', hide);
+    window.addEventListener('keydown', onKey);
     async function start() {
       try {
         const next = await navigator.mediaDevices.getUserMedia({
@@ -165,8 +181,10 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
         });
         if (generation.current !== ticket) { next.getTracks().forEach(track => track.stop()); return; }
         stream.current = next;
-        video.current.srcObject = next;
-        await video.current.play();
+        if (video.current) {
+          video.current.srcObject = next;
+          await video.current.play();
+        }
       } catch {
         if (generation.current !== ticket) return;
         setStatus(tr('Camera access unavailable. Take a photo with your phone or choose one from your library.', '相机暂不可用。可以用手机拍照，或从相册选一张。'));
@@ -177,7 +195,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
     return () => {
       stop();
       document.removeEventListener('visibilitychange', hide);
-      modal.close();
+      window.removeEventListener('keydown', onKey);
     };
   }, [camera]);
   useEffect(() => {
@@ -185,7 +203,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
     return () => {
       mounted.current = false;
       clearTimeout(flashTimer.current);
-      cancelAnimationFrame(readyFrame.current);
+      clearTimeout(readyTimer.current);
     };
   }, []);
   function triggerShutterFeedback() {
@@ -258,8 +276,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
       multiple={more - photos.length > 1} onChange={files} disabled={busy || disabled} />
   </label>;
   return <section className="capture" aria-label={tr('Capture and select photos', '拍照和选图')}>
-    {!review && <dialog ref={dialog} className="viewfinder" aria-label={tr('Camera', '相机')}
-      onCancel={e => { e.preventDefault(); closeCamera(); }}>
+    {!review && camera && <div role="dialog" aria-modal="true" className="viewfinder" aria-label={tr('Camera', '相机')}>
       <video ref={video} className={live ? 'live' : ''} autoPlay playsInline muted onPlaying={markLive} onResize={markLive} />
       {flashing && <div className="shutter-flash" aria-hidden="true" />}
       <div className="camera-head">
@@ -288,7 +305,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
               {tr('Use first', '只用首张')}</button>}
         </div>
       </div>
-    </dialog>}
+    </div>}
     {!review && !camera && photos.length < more && <>
       <p className="muted">{angle}</p>
       {onMode && !photos.length && <div className="segments">

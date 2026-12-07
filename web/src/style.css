@@ -320,35 +320,33 @@ progress::-moz-progress-bar { background: var(--clay); border-radius: 1rem; }
 .crop-window { position: relative; overflow: hidden; border-radius: 1rem; }
 .crop-window img { width: 100%; display: block; }
 .crop-panel { border: 0; min-width: 0; padding: 0; margin: 0; }
-body:has(.viewfinder[open]) { overflow: hidden; }
+body:has(.viewfinder) { overflow: hidden; }
 .viewfinder {
   position: fixed;
   inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   width: 100%;
   width: 100vw;
   height: 100%;
   height: 100dvh;
-  max-width: none;
-  max-height: none;
   margin: 0;
   padding: 0;
-  border: none;
   overflow: hidden;
   background: #000;
   color: #fff;
 }
-.viewfinder[open] { display: flex; flex-direction: column; justify-content: space-between; }
 .viewfinder video {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  min-width: 100%;
-  min-height: 100%;
+  width: 100vw;
+  height: 100dvh;
   object-fit: cover;
+  object-position: center;
   opacity: 0;
-  transition: opacity .16s ease-out;
-  transform: translateZ(0);
+  transition: opacity .18s ease-out;
 }
 .viewfinder video.live { opacity: 1; }
 .camera-head, .camera-bottom { z-index: 1; position: relative; padding-inline: max(1rem, env(safe-area-inset-left)); }
