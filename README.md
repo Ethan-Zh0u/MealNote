@@ -202,16 +202,27 @@ Set `DEEPSEEK_API_KEY` and `SESSION_SECRET` as Cloudflare Worker secrets before 
 
 Pass `--dry-run` to run the export, hygiene checks, clean `npm ci`, `npm run build`, and `npm test` without pushing.
 
-## Roadmap: local literature RAG
+## Roadmap: local diet & nutrition literature RAG
 
-Ask AI currently answers `research` questions through live web search (`/v1/tools/search`). To make sports nutrition, training, and recovery answers faster and tied to vetted sources, the next stage adds a local literature retrieval layer in front of web search.
+Ask AI currently answers `research` questions through live web search (`/v1/tools/search`), while **Daily advice** uses fixed adult reference thresholds in [web/shared/advice.js](web/shared/advice.js). The next stage adds a focused local diet-health literature layer inside MealNote to ground daily dietary advice and nutrition Q&A in vetted public health guidelines and systematic reviews.
 
 ### Planned architecture
 
-1. **Curated starter corpus (30 to 60 papers)**: Focus on open-access position stands, consensus statements, and systematic reviews from PubMed Central, JISSN, BJSM, MSSE, and AASM/SRS across four topics:
-   - Sports nutrition and supplements (protein, creatine, caffeine, hydration, nutrient timing, IOC supplement consensus).
-   - Sleep, caffeine timing, and recovery (adult sleep duration consensus, athlete sleep guidelines, caffeine-sleep meta-analyses).
-   - Resistance training and overtraining (ACSM progression models, weekly volume dose-response reviews, ECSS/ACSM overtraining consensus).
-   - Subjective readiness and load monitoring (sRPE, subjective well-being sensitivity, fatigue monitoring reviews).
-2. **Stage 1: D1 FTS5 full-text retrieval with web fallback**: Chunk open-access XML or curated summaries by section into Cloudflare D1 with `title`, `authors`, `year`, `doi`, `pmcid`, `topic`, and `section` metadata. During `research` routing, translate Chinese queries into English search terms, pull the top matching sections as `paper-source-N` facts, and pass them through the existing answer and review pipeline. Fall back to `/v1/tools/search` when the local corpus has no strong match.
-3. **Stage 2: Optional hybrid vector retrieval**: If the corpus grows beyond several hundred papers, generate offline embeddings from the same D1 chunk table into Cloudflare Vectorize and combine vector recall with keyword ranking. The Ask AI fact format and frontend source links remain unchanged.
+1. **Diet-health starter corpus (15 to 30 papers and guidelines)**: Focus strictly on everyday diet quality and the nutrients tracked by MealNote (`kcal`, `protein`, `carbs`, `fat`, `sugar`, `fiber`, `sodium`, `caffeine`, `fluid`). Broader training, sleep, and readiness literature lives in the FitTwin What-If module.
+2. **Stage 1: D1 FTS5 full-text retrieval with web fallback**: Store section-level chunks and verified summaries in Cloudflare D1 with `title`, `authors`, `year`, `doi` or `isbn`, `topic`, and `section` metadata. When Ask AI handles daily nutrition advice or `research` queries, pull matching local chunks as `paper-source-N` facts and pass them through the existing answer and review pipeline. Fall back to `/v1/tools/search` when the local corpus has no strong match.
+3. **Stage 2: Optional hybrid vector retrieval**: If the diet corpus expands to several hundred documents, generate offline embeddings from the same D1 chunk table into Cloudflare Vectorize while keeping the Ask AI fact schema and frontend source links unchanged.
+
+### Initial diet-health references for Daily advice
+
+| Daily advice metric | Reference | Identifier | Key guidance covered |
+| :--- | :--- | :--- | :--- |
+| Sugar | WHO (2015), *Guideline: Sugars Intake for Adults and Children* | ISBN `978-92-4-154902-8` / NCBI `NBK285556` | Free sugars below 10% of total energy (conditional target below 5%) |
+| Sodium | WHO (2012), *Guideline: Sodium Intake for Adults and Children* | ISBN `978-92-4-150483-6` / NCBI `NBK133558` | Adult sodium intake below 2,000 mg/day |
+| Non-sugar sweeteners | WHO (2023), *Use of Non-Sugar Sweeteners: WHO Guideline* | ISBN `978-92-4-007361-6` / NCBI `NBK592355` | Guidance on zero-sugar drinks and long-term weight control |
+| Dietary fiber & carbs | Reynolds et al. (2019), *The Lancet* | DOI `10.1016/S0140-6736(18)31809-9` / PMID `30638909` | 25 to 29 g/day dietary fiber and whole-grain intake meta-analysis |
+| Total fat | WHO (2023), *Total Fat Intake for the Prevention of Unhealthy Weight Gain* | ISBN `978-92-4-007365-4` | Adult total fat guidance for weight management |
+| Caffeine | EFSA NDA Panel (2015), *EFSA Journal* | DOI `10.2903/j.efsa.2015.4102` | General healthy adult daily caffeine reference (400 mg/day) |
+| Ultra-processed foods | Lane et al. (2024), *BMJ* | DOI `10.1136/bmj-2023-077310` / `PMC10899807` | Umbrella review linking high UPF exposure to cardiometabolic risks |
+| Protein | ISSN Position Stand: Protein and Exercise (2017), *JISSN* | DOI `10.1186/s12970-017-0177-8` / `PMC5477040` | Daily protein (1.4 to 2.0 g/kg) and per-meal distribution (20 to 40 g) |
+| Meal timing | ISSN Position Stand: Nutrient Timing (2017), *JISSN* | DOI `10.1186/s12970-017-0189-4` / `PMC5596471` | Evenly spaced protein feedings and post-exercise fueling |
+| Hydration | Sawka et al. (2007), ACSM Position Stand, *MSSE* | DOI `10.1249/mss.0b013e31802ca597` / PMID `17277604` | Fluid and electrolyte replacement principles |
