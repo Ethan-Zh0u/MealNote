@@ -15,7 +15,7 @@ import { Amount, AskEntry, Disclosure, Meta, number, portionText, PortionRuler, 
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
-const cardMetrics = ['protein', 'carbs', 'fat', 'fiber'];
+const cardMetrics = ['protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium', 'caffeine'];
 const dayLabel = (day, lang) => new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
   .format(new Date(day + 'T12:00:00'));
 
@@ -57,7 +57,7 @@ function Daily({ day, rows, showAdvice, showNutrition, openWater, goal, weight }
     </section>
     <section className="nutrition-card">
       <button className="row nutrition-title" onClick={showNutrition}>
-        <h3>{tr('Daily nutrition', '每日营养摄入')}</h3><span>{tr('All nutrients', '全部营养素')} <ChevronRight size={16} /></span>
+        <h3>{tr('Daily nutrition', '每日营养摄入')}</h3><span>{tr('Details', '详情')} <ChevronRight size={16} /></span>
       </button>
       <NutrientChart total={summary} metrics={cardMetrics} weight={weight} />
       {hasPartial && <Meta>{tr('* Totals reflect known values only.', '* 仅合计已知数值。')}</Meta>}
@@ -365,6 +365,14 @@ export function Journal({ account, signOut, offline }) {
     await install.prompt(); setInstall(null);
   }
 
+  function openLogForToday(type) {
+    const today = localDay();
+    if (day !== today) selectDate(today);
+    push({ type });
+  }
+  const isPastDay = day !== localDay();
+  const shortDay = day.slice(5);
+
   return <main className="journal">
     <div hidden={pages.length > 0}>
       <header>
@@ -377,11 +385,17 @@ export function Journal({ account, signOut, offline }) {
         <Week day={day} entries={records} select={selectDate} />
         {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
       </header>
-      {day !== localDay() && <Meta>{tr(`Logging to ${day}`, `补记到 ${day}`)}</Meta>}
       <nav className="log-actions" aria-label={tr('Add entry', '新增记录')}>
-        <button className="primary" onClick={() => push({ type: 'food' })}><Utensils size={20} />{tr('Food', '记食物')}</button>
-        <button className="secondary" onClick={() => push({ type: 'drinks' })}><Coffee size={20} />{tr('Drinks', '记饮品')}</button>
+        <button className="primary" onClick={() => openLogForToday('food')}><Utensils size={20} />{tr('Food', '记食物')}</button>
+        <button className="secondary" onClick={() => openLogForToday('drinks')}><Coffee size={20} />{tr('Drinks', '记饮品')}</button>
       </nav>
+      {isPastDay && <div className="backfill-bar row" role="region" aria-label={tr(`Backfill ${shortDay}`, `补记到 ${shortDay}`)}>
+        <span className="muted">{tr(`Viewing ${shortDay} · top buttons log to today`, `正在回看 ${shortDay} · 顶部默认记到今天`)}</span>
+        <span className="backfill-actions">
+          <button type="button" className="text" onClick={() => push({ type: 'food' })}>{tr(`Backfill food (${shortDay})`, `补记食物到 ${shortDay}`)}</button>
+          <button type="button" className="text" onClick={() => push({ type: 'drinks' })}>{tr(`Backfill drink (${shortDay})`, `补记饮品到 ${shortDay}`)}</button>
+        </span>
+      </div>}
       <div className="day-view" key={day}>
         {notice && <p role="status" className="feedback">{notice}</p>}
         {rows.some(record => record.pending) && <section className="pending-strip">

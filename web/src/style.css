@@ -201,6 +201,13 @@ progress::-moz-progress-bar { background: var(--clay); border-radius: 1rem; }
   margin-bottom: .75rem;
 }
 .nutrient-bars { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); align-items: end; gap: .35rem; margin: .65rem 0 .8rem; }
+.nutrition-card .nutrient-bars { gap: .18rem; margin: .55rem 0 .65rem; }
+.nutrition-card .bar { padding: 0; gap: .14rem; }
+.nutrition-card .bar strong { font-size: .78rem; line-height: 1.15; white-space: nowrap; }
+.nutrition-card .bar .track { height: 4.1rem; width: min(58%, .85rem); border-radius: .28rem; }
+.nutrition-card .bar .track i { border-radius: .28rem; }
+.nutrition-card .bar span { font-size: .68rem; line-height: 1.15; white-space: nowrap; }
+.nutrition-card .bar small { font-size: .64rem; line-height: 1.1; }
 .bar { display: grid; justify-items: center; gap: .16rem; font-size: .78rem; background: transparent; border: 0; min-width: 0; padding: .1rem; color: var(--ink); }
 .bar strong { font-variant-numeric: tabular-nums; font-weight: 400; overflow-wrap: anywhere; max-width: 100%; }
 .bar .track { display: flex; align-items: end; height: 4.6rem; width: min(75%, 1.65rem); background: var(--rule); border-radius: .35rem; overflow: hidden; }
@@ -244,6 +251,18 @@ progress::-moz-progress-bar { background: var(--clay); border-radius: 1rem; }
 
 .log-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; padding-top: .85rem; }
 .log-actions button { min-height: 50px; }
+.backfill-bar {
+  flex-wrap: wrap;
+  gap: .3rem .65rem;
+  margin-top: .55rem;
+  padding: .45rem .7rem;
+  border: 1px dashed var(--rule-strong);
+  border-radius: .85rem;
+  background: var(--sheet);
+  font-size: .82rem;
+}
+.backfill-actions { display: inline-flex; flex-wrap: wrap; gap: .65rem; }
+.backfill-actions button { min-height: 28px; padding: .1rem .15rem; font-size: .82rem; }
 
 /* Sub-screens */
 .screen { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .9rem; padding-bottom: calc(8.5rem + env(safe-area-inset-bottom)); }
