@@ -29,9 +29,8 @@
 | Access | Details |
 | :--- | :--- |
 | **Live URL** | https://fittwin-journal.fittwin-mealnote.workers.dev |
-| **Team invite code** | `D31-l6tabO07PtVnq9cu` |
 | **Languages** | Defaults to English with a one-tap Chinese switch at the top |
-| **Account & sync** | Sign up with your own username and password. Entries and settings sync across your devices and remain viewable offline. |
+| **Account & sync** | Open sign-up with your own username and password (no invite code required). Entries and settings sync across your devices and remain viewable offline. |
 
 > [!NOTE]
 > Opening from mainland China requires a VPN or proxy before visiting `*.workers.dev`. Use **Safari** on iPhone or **Chrome / Edge** on Android rather than WeChat's built-in browser. Without a proxy on a restricted network, the page can stall while connecting.
