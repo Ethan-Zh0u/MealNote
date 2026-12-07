@@ -70,7 +70,7 @@ function DrinkShortcuts({ tags, log, remove, update, onAdd }) {
       </div>
     ) : (
       <>
-        {tags?.length > 0 && <div className={manage ? 'stack' : 'columns'}>{tags.map(tag => {
+        {tags?.length > 0 && <div className={manage ? 'stack' : 'shortcut-list'}>{tags.map(tag => {
           const { kcal, caffeine } = intake(tag);
           const details = [tag.served > 0 ? `+${number(tag.served)} mL` : tr('+1 drink', '+1 杯')];
           if (kcal != null) details.push(tr(`${number(kcal)} kcal`, `${number(kcal)} 千卡`));
@@ -84,8 +84,12 @@ function DrinkShortcuts({ tags, log, remove, update, onAdd }) {
               </span>
             </div>;
           }
-          return <button key={tag.id} className="vessel-button" disabled={busy} onClick={() => choose(tag)}>
-            <Coffee size={20} /><span>{tag.name}<small>{details.join(' · ')}</small></span>
+          return <button key={tag.id} className="vessel-button shortcut-card" title={tag.name} disabled={busy} onClick={() => choose(tag)}>
+            <Coffee size={18} />
+            <span className="shortcut-copy">
+              <strong className="shortcut-name">{tag.name}</strong>
+              <small className="shortcut-meta">{details.join(' · ')}</small>
+            </span>
             <Plus size={16} />
           </button>;
         })}</div>}

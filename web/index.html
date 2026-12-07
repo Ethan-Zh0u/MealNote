@@ -8,9 +8,69 @@
   <link rel="icon" type="image/png" href="/journal-192.png">
   <link rel="apple-touch-icon" href="/journal-192.png">
   <title>FitTwin Food Journal</title>
+  <style>
+    html, body { margin: 0; background: #f7f2ea; color: #241f1a; }
+    .launch-splash {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      align-content: center;
+      gap: 1rem;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+    .launch-mark {
+      position: relative;
+      width: 92px;
+      height: 92px;
+      display: grid;
+      place-items: center;
+    }
+    .launch-mark img {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      box-shadow: 0 8px 22px -10px rgba(166, 61, 34, .45);
+      animation: launch-breathe 1.8s ease-in-out infinite;
+    }
+    .launch-ring {
+      position: absolute;
+      inset: 0;
+      width: 92px;
+      height: 92px;
+      animation: launch-spin 1.35s linear infinite;
+    }
+    .launch-ring circle {
+      fill: none;
+      stroke: #a63d22;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-dasharray: 56 220;
+    }
+    .launch-label {
+      margin: 0;
+      font-size: .95rem;
+      color: #6b6157;
+      letter-spacing: .02em;
+    }
+    @keyframes launch-spin { to { transform: rotate(360deg); } }
+    @keyframes launch-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+    @media (prefers-reduced-motion: reduce) {
+      .launch-ring, .launch-mark img { animation: none; }
+    }
+  </style>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <main class="launch-splash" aria-label="Loading FitTwin Food Journal">
+      <div class="launch-mark">
+        <svg class="launch-ring" viewBox="0 0 92 92" aria-hidden="true">
+          <circle cx="46" cy="46" r="42" />
+        </svg>
+        <img src="/journal-192.png" alt="" width="68" height="68" />
+      </div>
+      <p class="launch-label">FitTwin</p>
+    </main>
+  </div>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

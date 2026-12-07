@@ -122,7 +122,15 @@ function App() {
     authChannel?.postMessage('session-changed');
   }
   if (error) return <main className="login"><p role="alert">{error}</p><button onClick={check}>{tr('Retry', '重试')}</button></main>;
-  if (account === undefined) return <main className="login"><p role="status">{tr('Opening journal…', '正在打开餐记…')}</p></main>;
+  if (account === undefined) return <main className="launch-splash" role="status">
+    <div className="launch-mark">
+      <svg className="launch-ring" viewBox="0 0 92 92" aria-hidden="true">
+        <circle cx="46" cy="46" r="42" />
+      </svg>
+      <img src="/journal-192.png" alt="" width="68" height="68" />
+    </div>
+    <p className="launch-label">{tr('Opening journal…', '正在打开餐记…')}</p>
+  </main>;
   return account ? <Journal key={account} account={account} offline={offline} signOut={signOut} /> : <Login onLogin={signIn} />;
 }
 
