@@ -201,3 +201,17 @@ Set `DEEPSEEK_API_KEY` and `SESSION_SECRET` as Cloudflare Worker secrets before 
 ```
 
 Pass `--dry-run` to run the export, hygiene checks, clean `npm ci`, `npm run build`, and `npm test` without pushing.
+
+## Roadmap: local literature RAG
+
+Ask AI currently answers `research` questions through live web search (`/v1/tools/search`). To make sports nutrition, training, and recovery answers faster and tied to vetted sources, the next stage adds a local literature retrieval layer in front of web search.
+
+### Planned architecture
+
+1. **Curated starter corpus (30 to 60 papers)**: Focus on open-access position stands, consensus statements, and systematic reviews from PubMed Central, JISSN, BJSM, MSSE, and AASM/SRS across four topics:
+   - Sports nutrition and supplements (protein, creatine, caffeine, hydration, nutrient timing, IOC supplement consensus).
+   - Sleep, caffeine timing, and recovery (adult sleep duration consensus, athlete sleep guidelines, caffeine-sleep meta-analyses).
+   - Resistance training and overtraining (ACSM progression models, weekly volume dose-response reviews, ECSS/ACSM overtraining consensus).
+   - Subjective readiness and load monitoring (sRPE, subjective well-being sensitivity, fatigue monitoring reviews).
+2. **Stage 1: D1 FTS5 full-text retrieval with web fallback**: Chunk open-access XML or curated summaries by section into Cloudflare D1 with `title`, `authors`, `year`, `doi`, `pmcid`, `topic`, and `section` metadata. During `research` routing, translate Chinese queries into English search terms, pull the top matching sections as `paper-source-N` facts, and pass them through the existing answer and review pipeline. Fall back to `/v1/tools/search` when the local corpus has no strong match.
+3. **Stage 2: Optional hybrid vector retrieval**: If the corpus grows beyond several hundred papers, generate offline embeddings from the same D1 chunk table into Cloudflare Vectorize and combine vector recall with keyword ranking. The Ask AI fact format and frontend source links remain unchanged.

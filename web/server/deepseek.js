@@ -92,6 +92,9 @@ When the user hasn't chosen a variant, the answer can list cited variant names a
 const publicProductPrompt = `Extract the public search query for a named commercial food, drink or supplement in the latest question. Use recent chat and focused entry only to resolve the reference. Return JSON {"query":"brand, product, known variant or size and requested public label detail"} or {"query":null} when the user asks about the diary, a generic food, or there is no identified commercial product. Copy the requested product and size as stated. Omit amounts consumed and all personal or journal data.`;
 
 const noRecordRequest = /(?:不用|不要|别|先不)(?:帮我|给我)?\s*(?:记录|记(?:下来|账|一笔)?)(?=$|[\s，,。；;！!？?]|这[个杯条笔])|(?:只(?:是)?问问|只想了解)|\b(?:don['’]t|do not|no need to) (?:log|record|save)\b/i;
+const pureDismissal = /^(?:(?:其实)?(?:我)?(?:没喝|没吃)[，,\s]+(?:不用|不要|别|先不)?(?:记|改|管)(?:了|吧)?|(?:先)?(?:不用|不要|算)(?:记|改|了|啦|吧)?(?:[，,\s]*(?:就这样|不用(?:记|改|了)|没事了?|算了))?|就这样(?:吧)?|没事(?:了|儿)?|没什么(?:了|别的)?|不(?:记|改|用了)(?:了|吧)?|取消(?:吧)?|never\s*mind|no\s*thanks?|nothing\s*else|all\s*good|that['’]?s\s*all|i['’]?m\s*good|no\s*need|cancel)[。！!.~\s]*$/iu;
+const bareNotConsumed = /^(?:(?:其实)?(?:我)?(?:没喝|没吃)|didn['’]?t\s+(?:have|drink|eat)\s+it)[。！!.~\s]*$/iu;
+const pureAck = /^(?:好(?:的|哒|嘞|吧)?|行(?:吧)?|明白(?:了)?|知道(?:了)?|收到|谢谢(?:你|啦)?|感谢|ok(?:ay)?|thanks?|thank\s+you|got\s+it)[。！!.~\s]*$/iu;
 const publicLabelRequest = /找|查|搜|看看|官方|\b(?:look up|find|search|check|official)\b/i;
 const labelDetail = /咖啡因|热量|千卡|营养|配料|成分|糖|蛋白质|\b(?:caffeine|calories|protein|nutrition|ingredients|sugar)\b/i;
 const diaryReference = /日记|记录|这餐|那项|已喝|摄入了|按这杯|\b(?:diary|my log|this meal|my intake)\b/i;
@@ -425,6 +428,22 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
       const hasEnglishWords = /[a-zA-Z]{3,}/.test(question ?? '');
       const zh = hasChinese || (lang === 'zh' && !hasEnglishWords);
       const replyLanguage = zh ? 'Simplified Chinese' : 'English';
+      const trimmed = (question ?? '').trim();
+      const hasFocusedEntry = facts.some(fact => /^item-\d+$/.test(fact.id) && /^(?:current|proposal) /.test(fact.text));
+      if (!skill && (pureDismissal.test(trimmed) || (!hasFocusedEntry && bareNotConsumed.test(trimmed)))) {
+        return {
+          answer: zh ? '好的，这次就不记录了。有需要随时告诉我。' : 'Got it, nothing logged. Let me know anytime if you need anything else.',
+          ids: [],
+          contextual: false,
+        };
+      }
+      if (!skill && pureAck.test(trimmed)) {
+        return {
+          answer: zh ? '好的，有需要随时问我。' : 'Sounds good. Let me know anytime if you have another question.',
+          ids: [],
+          contextual: false,
+        };
+      }
       const call = async (system, input, tokens, think = false) => {
         await spend();
         return json(system, [{ type: 'text', text: JSON.stringify(input) }], tokens, think);

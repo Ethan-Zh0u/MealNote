@@ -786,3 +786,19 @@ test('toxic non-food ingestion returns urgent medical guidance instead of generi
   assert.match(reply.answer, /急救|就医/);
   assert.doesNotMatch(reply.answer, /营养标签/);
 });
+
+test('pure dismissal and acknowledgments end the turn cleanly without calling the LLM or looping', async () => {
+  const { ai, calls } = mockAI([]);
+  const facts = [{ id: 'view', text: 'Viewing day.' }];
+  for (const phrase of ['其实没喝', '没喝，不用记', '不用改，就这样', '不用了', '先不用了', 'never mind']) {
+    const reply = await ai.ask({ scope: 'day', question: phrase, facts, history: [], spend() {} });
+    assert.equal(reply.contextual, false);
+    assert.equal(reply.quickReplies, undefined);
+    assert.equal(reply.action, undefined);
+    assert.ok(reply.answer.length > 0);
+  }
+  const ack = await ai.ask({ scope: 'day', question: '谢谢', facts, history: [], spend() {} });
+  assert.equal(ack.contextual, false);
+  assert.match(ack.answer, /随时/);
+  assert.equal(calls.length, 0);
+});
