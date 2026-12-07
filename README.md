@@ -9,18 +9,18 @@
 </p>
 
 <p align="center">
-  <a href="https://fittwin-journal.fittwin-mealnote.workers.dev"><img src="https://img.shields.io/badge/Live_App-Open_Journal-a63d22?style=for-the-badge" alt="Live App"></a>
+  <a href="https://fittwin-journal.fittwin-mealnote.workers.dev"><img src="https://img.shields.io/badge/Live_Demo-Personal_Instance-a63d22?style=for-the-badge" alt="Live Demo"></a>
   <img src="https://img.shields.io/badge/Platform-iOS_%26_Android_PWA-3d352e?style=for-the-badge" alt="Platform">
   <img src="https://img.shields.io/badge/Language-EN_%2F_%E4%B8%AD%E6%96%87-6b6157?style=for-the-badge" alt="Bilingual">
-  <img src="https://img.shields.io/badge/Runtime-Cloudflare_Workers_%2B_D1-c2593a?style=for-the-badge" alt="Cloudflare Workers">
+  <img src="https://img.shields.io/badge/License-MIT-4f6d5a?style=for-the-badge" alt="MIT License">
 </p>
 
 <p align="center">
-  <a href="#try-it-on-your-phone">Try on Phone</a> ·
+  <a href="#try-it-on-your-phone">Live Demo</a> ·
+  <a href="#run-locally-with-your-own-deepseek-api-key">Run Locally (BYO Key)</a> ·
   <a href="#install-as-a-phone-app">Install PWA</a> ·
   <a href="#features-at-a-glance">Features</a> ·
-  <a href="#illustrated-walkthrough">Walkthrough</a> ·
-  <a href="#development--deployment">Development</a>
+  <a href="#illustrated-walkthrough">Walkthrough</a>
 </p>
 
 ---
@@ -29,12 +29,39 @@
 
 | Access | Details |
 | :--- | :--- |
-| **Live URL** | https://fittwin-journal.fittwin-mealnote.workers.dev |
+| **Personal live instance** | https://fittwin-journal.fittwin-mealnote.workers.dev (author's personal deployment, open to try) |
 | **Languages** | Defaults to English with a one-tap Chinese switch at the top |
 | **Account & sync** | Open sign-up with your own username and password (no invite code required). Entries and settings sync across your devices and remain viewable offline. |
+| **Self-hosting** | Want your own private instance and quota? [Run locally with your own DeepSeek API key](#run-locally-with-your-own-deepseek-api-key) in under a minute. |
 
 > [!NOTE]
 > Opening from mainland China requires a VPN or proxy before visiting `*.workers.dev`. Use **Safari** on iPhone or **Chrome / Edge** on Android rather than WeChat's built-in browser. Without a proxy on a restricted network, the page can stall while connecting.
+
+## Run locally with your own DeepSeek API key
+
+You can run the full app on your own machine with **Node.js >= 24.10.0** and your own DeepSeek API key. No external database is required: if `DATABASE_URL` is empty, the server automatically uses Node's built-in SQLite (`web/data/journal.sqlite`) and generates a local session secret.
+
+```sh
+git clone https://github.com/Ethan-Zh0u/MealNote.git
+cd MealNote/web
+npm install
+cp .env.example .env
+```
+
+Open `web/.env` and add your DeepSeek API key:
+
+```env
+DEEPSEEK_API_KEY=sk-your-deepseek-api-key
+```
+
+Build and start the server:
+
+```sh
+npm run build
+npm start
+```
+
+Then open **http://localhost:8787** in your browser. Without `DEEPSEEK_API_KEY`, manual logging, label OCR, and local storage still work, while AI photo estimates and Ask AI stay disabled.
 
 ### Install as a phone app
 
@@ -147,7 +174,7 @@ flowchart LR
 | `web/tests/` | Node test suite covering storage, sync, nutrition rules, Ask AI scenarios, API contracts, and the Worker |
 | `scripts/publish-public.sh` | Exports `web/` from a committed revision, runs hygiene/build/test checks, and syncs to `Nitto793/FitTwin_Ressearch` |
 
-### Local development
+### Local development & testing
 
 Run from `web/` with Node.js `>=24.10.0`:
 
@@ -157,7 +184,7 @@ npm run build
 npm test
 ```
 
-To run the local Node server on port `8787`, copy `web/.env.example` to `web/.env`, set `DATABASE_URL`, `SESSION_SECRET`, and optionally `DEEPSEEK_API_KEY`, then run `npm start`. Without `DATABASE_URL`, `npm test` skips the PostgreSQL integration test while running the rest of the suite.
+By default, `npm start` stores accounts, records, and settings in a local SQLite file (`web/data/journal.sqlite`). For multi-user PostgreSQL production deployments, set `DATABASE_URL` and `SESSION_SECRET` in `web/.env`. Without `DATABASE_URL`, `npm test` skips the PostgreSQL integration test while running the rest of the suite.
 
 ### Production deploy & public sync
 

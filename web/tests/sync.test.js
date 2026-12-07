@@ -78,3 +78,27 @@ test('syncAccount downloads remote records into fresh IndexedDB and uploads loca
   assert.ok(calls.some(c => c.method === 'PUT' && c.path === '/records/local-1'));
   assert.ok(calls.some(c => c.method === 'DELETE' && c.path === '/records/gone-1'));
 });
+
+test('local SQLite account store works without PostgreSQL for accounts, records, and settings', async () => {
+  const { openAccounts } = await import('../server/store.js');
+  const store = await openAccounts('', { sqlitePath: ':memory:' });
+  try {
+    assert.equal(await store.add('alice', 'salt:hash'), true);
+    assert.equal(await store.add('alice', 'salt:other'), false);
+    assert.equal(await store.hashFor('alice'), 'salt:hash');
+
+    await store.putRecord('alice', 'rec-1', '2026-12-07', 2000, JSON.stringify({ name: 'Latte', created: 2000 }));
+    await store.putSetting('alice', 'settings', 2100, JSON.stringify({ waterGoal: 2000 }));
+    const synced = await store.sync('alice');
+    assert.equal(synced.records.length, 1);
+    assert.equal(synced.records[0].name, 'Latte');
+    assert.deepEqual(synced.settings.settings, { value: { waterGoal: 2000 }, updatedAt: 2100 });
+
+    await store.deleteRecord('alice', 'rec-1', 3000);
+    const afterDelete = await store.sync('alice');
+    assert.equal(afterDelete.records.length, 0);
+    assert.deepEqual(afterDelete.deleted, [{ id: 'rec-1', deletedAt: 3000 }]);
+  } finally {
+    await store.close();
+  }
+});
