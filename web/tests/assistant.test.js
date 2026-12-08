@@ -922,4 +922,19 @@ test('serving direction lookup uses serving query terms, strips leaked web-sourc
     }],
   }, 'drink');
   assert.equal(cleaned[0].unit, 'g');
+
+  const gainerFallback = cleanEstimate({
+    items: [{
+      name: '康比特增肌粉',
+      kind: 'drink',
+      served: null,
+      sourceMatch: 'unverified',
+      nutrition: {},
+    }],
+  }, 'drink', [], true, { note: '康比特增肌粉', lang: 'zh', allowDrinkFallback: true });
+  assert.equal(gainerFallback[0].unit, 'g');
+  assert.equal(gainerFallback[0].served, 50);
+  assert.equal(gainerFallback[0].estimateTier, 'category_estimate');
+  assert.equal(gainerFallback[0].nutrition.kcal, 193);
+  assert.equal(gainerFallback[0].nutrition.protein, 11);
 });
