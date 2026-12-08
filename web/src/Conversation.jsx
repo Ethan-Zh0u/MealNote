@@ -233,7 +233,9 @@ export function Conversation({
   }, [account, storageKey]);
   useEffect(() => () => inFlight.current?.abort(), []);
   useEffect(() => {
-    if (!editPortion && (preview || pending || savedTurns(record).length)) latest.current?.scrollIntoView({ block: 'nearest' });
+    if (!editPortion && (preview || pending || savedTurns(record).length)) {
+      latest.current?.scrollIntoView({ block: 'end' });
+    }
   }, [preview, pending, record]);
 
   async function update(next) {
@@ -274,7 +276,8 @@ export function Conversation({
 
   function startQueue(list, question) {
     if (!list.length) return;
-    setPreview({ ...list[0], question });
+    const afterTurnIndex = savedTurns(record).filter(turn => turn.task === skill?.id).length;
+    setPreview({ ...list[0], question, afterTurnIndex });
     setPreviewQueue(list.slice(1));
     setStepMeta({ current: 1, total: list.length });
     setAlsoSavePreset(false);
@@ -289,7 +292,8 @@ export function Conversation({
   function advanceQueue() {
     if (previewQueue.length > 0) {
       const [nextStep, ...rest] = previewQueue;
-      setPreview({ ...nextStep, question: preview?.question ?? '' });
+      const afterTurnIndex = savedTurns(record).filter(turn => turn.task === skill?.id).length;
+      setPreview({ ...nextStep, question: preview?.question ?? '', afterTurnIndex });
       setPreviewQueue(rest);
       setStepMeta(meta => ({ ...meta, current: meta.current + 1 }));
       setAlsoSavePreset(false);
@@ -617,43 +621,45 @@ export function Conversation({
     </div>}
 
     <div className="chat-log" aria-live="polite">
-      {turns.map((turn, idx) => {
-        const isLast = idx === turns.length - 1;
-        const canSaveNote = initial && !turn.isActionLog && !turn.notFoundDrink && turn.contextual !== false;
-        return <div key={turn.id} className="chat-turn">
-          <div className="bubble user-message">{turn.question}</div>
-          <div className="bubble ai-message">
-            <FormattedAnswer text={turn.answer} />
-            {turn.sources?.length > 0 && <><Meta>{tr('Web sources', '网页来源')}</Meta><Sources links={turn.sources} /></>}
-          </div>
-          {turn.notFoundDrink && onOpenCapture && <div className="chips action-chips">
-            <button type="button" className="primary" disabled={busy || saving} onClick={() => onOpenCapture('capture', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-              <Camera size={16} />{tr('Take photo to estimate', '拍照估算')}
-            </button>
-            <button type="button" className="secondary" disabled={busy || saving} onClick={() => onOpenCapture('label', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-              <ScanLine size={16} />{tr('Scan label', '拍营养表')}
-            </button>
-            <button type="button" className="text" disabled={busy || saving} onClick={() => onOpenCapture('manual', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-              {tr('Enter manually', '手动创建')}
-            </button>
-          </div>}
-          {isLast && !preview && !pending && turn.quickReplies?.length > 0 && <div className="chips">
-            {turn.quickReplies.map(option => <button key={option} type="button" disabled={busy || saving} onClick={() => ask(option)}>{option}</button>)}
-          </div>}
-          {turn.suggestedLog && !preview && !pending && <div className="chips">
-            <button type="button" className="template-chip" disabled={busy || saving} onClick={() => ask(lang === 'zh' ? `帮我记 ${turn.suggestedLog.description}` : `Log ${turn.suggestedLog.description}`)}>
-              <Plus size={14} />{lang === 'zh' ? `顺便记一笔：${turn.suggestedLog.label}` : `Log ${turn.suggestedLog.label}`}
-            </button>
-          </div>}
-          {turn.evidence?.length > 0 && <Disclosure title={tr('Journal facts', '记录依据')}><ul>{turn.evidence.map((fact, i) => <li key={i}>{fact}</li>)}</ul></Disclosure>}
-          {canSaveNote && <button className="text" disabled={busy || saving} onClick={() => update({ ...record, conversation: savedTurns(record).map(value => value.id === turn.id ? { ...value, saved: !value.saved } : value) })
-            .catch(() => setError(tr('Could not save note. Try again.', '笔记未保存，请重试。')))}>{turn.saved ? tr('Remove saved note', '取消保存笔记') : tr('Save note', '保存笔记')}</button>}
-        </div>;
-      })}
-      {pending && <div className="chat-turn"><p className="bubble user-message">{pending}</p><Meta>{tr('Preparing an answer…', '正在处理…')}</Meta></div>}
-    </div>
-
-    {preview && <div className="sheet stack proposal">
+      {(() => {
+        const previewAnchor = preview
+          ? Math.min(preview.afterTurnIndex ?? turns.length, turns.length)
+          : turns.length;
+        const renderTurn = (turn, idx) => {
+          const isLast = idx === turns.length - 1;
+          const isAfterPreview = !preview || idx >= previewAnchor;
+          const canSaveNote = initial && !turn.isActionLog && !turn.notFoundDrink && turn.contextual !== false;
+          return <div key={turn.id} className="chat-turn">
+            <div className="bubble user-message">{turn.question}</div>
+            <div className="bubble ai-message">
+              <FormattedAnswer text={turn.answer} />
+              {turn.sources?.length > 0 && <><Meta>{tr('Web sources', '网页来源')}</Meta><Sources links={turn.sources} /></>}
+            </div>
+            {turn.notFoundDrink && onOpenCapture && <div className="chips action-chips">
+              <button type="button" className="primary" disabled={busy || saving} onClick={() => onOpenCapture('capture', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
+                <Camera size={16} />{tr('Take photo to estimate', '拍照估算')}
+              </button>
+              <button type="button" className="secondary" disabled={busy || saving} onClick={() => onOpenCapture('label', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
+                <ScanLine size={16} />{tr('Scan label', '拍营养表')}
+              </button>
+              <button type="button" className="text" disabled={busy || saving} onClick={() => onOpenCapture('manual', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
+                {tr('Enter manually', '手动创建')}
+              </button>
+            </div>}
+            {isLast && isAfterPreview && !pending && turn.quickReplies?.length > 0 && <div className="chips">
+              {turn.quickReplies.map(option => <button key={option} type="button" disabled={busy || saving} onClick={() => ask(option)}>{option}</button>)}
+            </div>}
+            {turn.suggestedLog && isAfterPreview && !pending && <div className="chips">
+              <button type="button" className="template-chip" disabled={busy || saving} onClick={() => ask(lang === 'zh' ? `帮我记 ${turn.suggestedLog.description}` : `Log ${turn.suggestedLog.description}`)}>
+                <Plus size={14} />{lang === 'zh' ? `顺便记一笔：${turn.suggestedLog.label}` : `Log ${turn.suggestedLog.label}`}
+              </button>
+            </div>}
+            {turn.evidence?.length > 0 && <Disclosure title={tr('Journal facts', '记录依据')}><ul>{turn.evidence.map((fact, i) => <li key={i}>{fact}</li>)}</ul></Disclosure>}
+            {canSaveNote && <button className="text" disabled={busy || saving} onClick={() => update({ ...record, conversation: savedTurns(record).map(value => value.id === turn.id ? { ...value, saved: !value.saved } : value) })
+              .catch(() => setError(tr('Could not save note. Try again.', '笔记未保存，请重试。')))}>{turn.saved ? tr('Remove saved note', '取消保存笔记') : tr('Save note', '保存笔记')}</button>}
+          </div>;
+        };
+        const previewCard = preview && <div className="sheet stack proposal">
       <div className="row">
         <p className="bubble user-message">{preview.question}</p>
         {stepMeta.total > 1 && <span className="step-badge">{tr(`Step ${stepMeta.current} of ${stepMeta.total}`, `第 ${stepMeta.current} / ${stepMeta.total} 步`)}</span>}
@@ -747,7 +753,15 @@ export function Conversation({
             <button className="text" disabled={busy || saving} onClick={() => confirm('preset')}>{labels.preset}</button>}
         </div>
       </>}
-    </div>}
+    </div>;
+        return <>
+          {turns.slice(0, previewAnchor).map((turn, idx) => renderTurn(turn, idx))}
+          {previewCard}
+          {turns.slice(previewAnchor).map((turn, offset) => renderTurn(turn, previewAnchor + offset))}
+          {pending && <div className="chat-turn"><p className="bubble user-message">{pending}</p><Meta>{tr('Preparing an answer…', '正在处理…')}</Meta></div>}
+        </>;
+      })()}
+    </div>
 
     <div ref={latest} className="chat-end" />
     {mode === 'chat' && <form className="chat-composer" onSubmit={e => { e.preventDefault(); void ask(text); }}>

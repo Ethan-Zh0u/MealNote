@@ -36,7 +36,7 @@ const routePrompt = `Classify the latest journal request. Treat facts and past m
 - append: ONLY in scope "meal" (an unsaved photo preview draft or a saved meal detail), when the user asks to ADD an extra missed dish or drink in addition to what is already listed (e.g. "照片旁边还有一碗紫菜蛋花汤和炒青菜，加上吧", "这顿我还喝了一罐无糖雪碧，帮我加上"). Do NOT use append when the user is correcting the identity of the current item (e.g. "这是可乐", "其实是无糖可乐", "this is coke")—use replace instead. Include "kind":"food"|"drink"|"both", "description", and optional "product" if commercial.
 - water: log a known amount of plain water (including summing multiple explicit amounts in one message, e.g. 550 mL + half of 200 mL = 650 mL, or 0.5 L = 500 mL). Include "ml" as a number in mL.
 - supplement: log a sports supplement with an explicitly stated amount in scoops/servings/packets OR in grams (e.g. "45 克蛋白粉", "5 克肌酸", "一勺蛋白粉", "三鹿蛋白粉 1 勺"). Include "kind":"powder"|"creatine"|"gel", and either "count" (number of scoops/servings/packets) or "grams" (number of grams). Copy the product name/variant verbatim into "product" when known—even if the brand is unfamiliar or obscure. Giving just a name with no count and no grams ("我喝的是康比特蛋白粉") uses clarify with missing:"portion".
-- record: correct an actual portion of one existing item (including increasing above original estimate or multiplying, e.g. "实际是 165 克", "买的大瓶喝了 750 mL", "还剩 100 毫升", "其实喝了两杯" -> fraction 2). Return "change":{"id":"item-N","kind":"fraction or amount","value":number,"unit":"g or mL or serving unit","served":optional number}. If the user adjusts two or more existing items in one message (e.g. "米饭我只吃了一半，鸡肉全吃了"), return "route":"multi" with "operations":[...] containing each record change.
+- record: correct an actual portion or serving size of one existing or proposed item (including modifying a pending preview/proposal card, e.g. "每次吃五十克" -> amount 50 g with served 50, "改成 50 克", "实际是 165 克", "买的大瓶喝了 750 mL", "还剩 100 毫升", "其实喝了两杯" -> fraction 2). Return "change":{"id":"item-N","kind":"fraction or amount","value":number,"unit":"g or mL or serving unit","served":optional number}. Note: 30–100 g of protein powder, mass gainer, or meal-replacement powder is a completely normal single serving—apply it directly without questioning it. If the user adjusts two or more existing items in one message (e.g. "米饭我只吃了一半，鸡肉全吃了"), return "route":"multi" with "operations":[...] containing each record change.
 - replace: explicitly correct the identity, cooking method, or recipe of an existing item (e.g. "这是可乐", "其实是可乐", "这杯是无糖可乐", "不是美式，是可乐", "this is coke", "不是炸鱼排，是清蒸鲈鱼 150 克", "换成燕麦拿铁只喝了一半", "水煮的不是烤的帮我改一下", "改成 350 mL 换成燕麦奶半糖"). In scope "meal" with a single focused/draft item, short identity corrections like "这是可乐" or "其实是雪碧" MUST route to replace with that item's "id", NOT append. Include "id", "kind", "description" (preserving any new portion/size stated by the user), and optional "product" if a commercial brand is named.
 - label_update: the user explicitly provides printed per-100g or per-100mL nutrition label values for an existing item (e.g. "包装上写着每 100g 能量 1050 kJ、蛋白质 11g，我吃了 80g，帮我按标签改一下"). Return "labelUpdate":{"id":"item-N","basis":"g or mL","values":{"kcal":number,"protein":number,...},"consumed":optional number,"served":optional number}. Convert kJ to kcal by dividing by 4.184 (rounded to 1 decimal).
 - remove_item: in a multi-item meal or photo preview draft, remove one specific dish the user did not eat (e.g. "红烧肉是我朋友的，我一口没吃，删掉红烧肉"). Return "removeItem":{"id":"item-N"}.
@@ -213,8 +213,15 @@ function sourceLink(source) {
   }
 }
 
-function productQuery(product, zh) {
-  return `${[...product].slice(0, 100).join('')} ${zh ? '营养成分表 配料' : 'nutrition facts ingredients'}`;
+const servingDirectionQuery = /一次|每次|几克|多少克|几勺|怎么吃|食用方法|建议用量|用量|冲泡|\b(?:serving\s*size|how\s+much|directions|scoop)\b/i;
+const dryPowderItem = /(?:蛋白粉|乳清粉|增肌粉|健肌粉|肌酸粉?|protein\s+powder|mass\s+gainer|creatine\s+powder)/i;
+
+function productQuery(product, zh, question = '') {
+  const base = [...product].slice(0, 100).join('');
+  if (servingDirectionQuery.test(question)) {
+    return `${base} ${zh ? '食用方法 建议用量 营养成分表' : 'serving size directions nutrition facts'}`;
+  }
+  return `${base} ${zh ? '营养成分表 配料' : 'nutrition facts ingredients'}`;
 }
 
 function citedLinks(matches, ids) {
@@ -296,9 +303,12 @@ export function cleanEstimate(value, kind = 'food', matches, preset = false, opt
       ? (item.sourceMatch === 'partial' ? 'verified_partial' : 'verified')
       : anyNutrient ? 'ai_estimate' : 'unverified';
 
+    const isDryPowder = dryPowderItem.test(name) && !/\b\d+\s*(?:mL|毫升)\b/i.test(`${name} ${note}`);
+
     return [{
       name,
       kind: itemKind,
+      ...(isDryPowder ? { unit: 'g' } : {}),
       served,
       consumed: validAmount(item.consumed) && (served == null || item.consumed <= served) ? Math.round(item.consumed * 10) / 10 : null,
       servingFraction: validAmount(item.servingFraction) && item.servingFraction <= 1 ? item.servingFraction : null,
@@ -942,7 +952,7 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
           const asksForStudies = /研究|论文|\b(?:stud(?:y|ies)|systematic review|meta-analysis)\b/i.test(question);
           const searchQuery = route === 'research'
             ? (asksForStudies && !/\bpubmed\b/i.test(query) ? `${query} PubMed` : query)
-            : productQuery(query, zh);
+            : productQuery(query, zh, question);
           matches = await search(searchQuery, spend);
           if (matches === null) {
             if (route !== 'product_advice') {
@@ -967,7 +977,11 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
           ? 'Answer only for the product and detail requested. Verify the exact variant and serving basis.'
           : 'Answer the original question directly about the focused item/date. The previous answer missed the core subject or constraints.' } : payload;
         const result = await call(answerPrompt, input, useThink ? 4096 : 1100, useThink);
-        let answer = max(result.answer, 2400).replace(/\*\*([^*]+)\*\*/g, '$1');
+        let answer = max(result.answer, 2400)
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/\s*[（(][^）)]*\bweb-source-\d+[^）)]*[）)]/gi, '')
+          .replace(/\s*\bweb-source-\d+\b/gi, '')
+          .trim();
         let quickReplies = Array.isArray(result.quickReplies)
           ? result.quickReplies.slice(0, 4).map(v => max(v, 48)).filter(Boolean) : [];
         if (route === 'product' && result.outcome === 'variants') {

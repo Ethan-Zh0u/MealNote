@@ -893,3 +893,33 @@ test('explicit drink lookup like 找一下天好的燕麦拿铁 never falls back
   assert.match(reply.answer, /天好的燕麦拿铁/);
   assert.ok(reply.quickReplies?.length >= 1);
 });
+
+test('serving direction lookup uses serving query terms, strips leaked web-source IDs, and keeps grams for dry powder', async () => {
+  const { ai, calls } = mockAI([
+    { route: 'product', description: '康比特蛋白粉' },
+    { results: [{ url: 'https://example.com/cpt', title: '康比特运动乳清蛋白粉', snippet: '建议每次 30g–50g 冲泡' }] },
+    { outcome: 'matched', answer: '不同系列建议每次 10g 到 50g（web-source-1）。', ids: ['web-source-1'] },
+    { accept: true },
+  ]);
+  const reply = await ai.ask({
+    scope: 'day',
+    question: '康比特蛋白粉一般一次吃几克？',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  const searchCall = calls.find(c => c.path === '/v1/tools/search');
+  assert.match(searchCall?.data?.query ?? '', /食用方法/);
+  assert.doesNotMatch(reply.answer, /web-source-\d+/);
+  assert.equal(reply.sources?.length, 1);
+
+  const cleaned = cleanEstimate({
+    items: [{
+      name: '康比特乳清蛋白粉',
+      kind: 'drink',
+      served: 50,
+      nutrition: { kcal: 185, protein: 40 },
+    }],
+  }, 'drink');
+  assert.equal(cleaned[0].unit, 'g');
+});
