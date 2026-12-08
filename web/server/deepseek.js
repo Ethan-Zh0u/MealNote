@@ -33,16 +33,16 @@ const routePrompt = `Classify the latest journal request. Treat facts and past m
 - preset: create a reusable drink shortcut, including requests like "帮我做个瑞幸大杯美式的标签", "帮我加一个大杯冰拿铁的快捷按钮", "收藏一下天好燕麦拿铁", "以后常喝这个", or follow-ups like "存为常用" / "建个标签" referring to the drink just discussed in history. For a new named shortcut, return its description (and "product" ONLY if it specifies a commercial brand/chain; omit "product" for generic drinks like "大杯无糖冰拿铁") without assigning an id from the shortcut list. Use a current item id when the user asks to reuse the drink they are looking at.
 - log: explicitly add a new food or drink to the day's log (including casual phrases like "刚喝了一杯天好燕麦拿铁", "干了一瓶无糖可乐", "来一杯美式", everyday single-unit food/drink phrases like "一瓶无糖可乐", "一罐雪碧", "一杯拿铁", "一碗米饭", "两个水煮蛋", or a follow-up like "那帮我记一杯" referring to the item just discussed in history), or a food/drink consumption description supplied in food/drink view (unless it is a pure comparison/advice/lookup question or says don't log). Everyday single-unit drinks/foods already have standard default servings (e.g. 500 mL bottle, 330 mL can, standard cup/bowl) and should route directly to log so the user can review/adjust the preview—do NOT ask for exact mL/grams first (except plain water containers like "一瓶白水", which still clarify volume).
 - Multi-turn slot filling: if the previous assistant message in history asked what to log or asked for a missing portion/size/detail (e.g. "你想记什么食物或饮料？", "你实际吃了或喝了多少？", "你实际喝了多少毫升？") and the latest message supplies that missing piece (including approximate amounts like "500ml左右", "大概半瓶", "330毫升", or an item like "一瓶无糖可乐"), ALWAYS combine the item and portion from history + latest message and route directly to the target write action (log, water, supplement, record, preset) with the complete description (e.g. "500 mL 无糖可乐"). NEVER ask another redundant confirmation question when both item and portion are now known.
-- append: ONLY in scope "meal" (an unsaved photo preview draft or a saved meal detail), when the user asks to ADD a missed dish or drink to THIS meal (e.g. "照片旁边还有一碗紫菜蛋花汤和炒青菜，加上吧", "这顿我还喝了一罐无糖雪碧，帮我加上"). Include "kind":"food"|"drink"|"both", "description", and optional "product" if commercial.
+- append: ONLY in scope "meal" (an unsaved photo preview draft or a saved meal detail), when the user asks to ADD an extra missed dish or drink in addition to what is already listed (e.g. "照片旁边还有一碗紫菜蛋花汤和炒青菜，加上吧", "这顿我还喝了一罐无糖雪碧，帮我加上"). Do NOT use append when the user is correcting the identity of the current item (e.g. "这是可乐", "其实是无糖可乐", "this is coke")—use replace instead. Include "kind":"food"|"drink"|"both", "description", and optional "product" if commercial.
 - water: log a known amount of plain water (including summing multiple explicit amounts in one message, e.g. 550 mL + half of 200 mL = 650 mL, or 0.5 L = 500 mL). Include "ml" as a number in mL.
-- supplement: log a sports supplement with an explicitly stated amount in scoops/servings/packets OR in grams (e.g. "45 克蛋白粉", "5 克肌酸", "一勺蛋白粉"). Include "kind":"powder"|"creatine"|"gel", and either "count" (number of scoops/servings/packets) or "grams" (number of grams). Copy the product name/variant verbatim into "product" when known. Giving just a name with no count and no grams ("我喝的是康比特蛋白粉") uses clarify.
+- supplement: log a sports supplement with an explicitly stated amount in scoops/servings/packets OR in grams (e.g. "45 克蛋白粉", "5 克肌酸", "一勺蛋白粉", "三鹿蛋白粉 1 勺"). Include "kind":"powder"|"creatine"|"gel", and either "count" (number of scoops/servings/packets) or "grams" (number of grams). Copy the product name/variant verbatim into "product" when known—even if the brand is unfamiliar or obscure. Giving just a name with no count and no grams ("我喝的是康比特蛋白粉") uses clarify with missing:"portion".
 - record: correct an actual portion of one existing item (including increasing above original estimate or multiplying, e.g. "实际是 165 克", "买的大瓶喝了 750 mL", "还剩 100 毫升", "其实喝了两杯" -> fraction 2). Return "change":{"id":"item-N","kind":"fraction or amount","value":number,"unit":"g or mL or serving unit","served":optional number}. If the user adjusts two or more existing items in one message (e.g. "米饭我只吃了一半，鸡肉全吃了"), return "route":"multi" with "operations":[...] containing each record change.
-- replace: explicitly correct the identity, cooking method, or recipe of an existing item (e.g. "不是炸鱼排，是清蒸鲈鱼 150 克", "换成燕麦拿铁只喝了一半", "水煮的不是烤的帮我改一下", "改成 350 mL 换成燕麦奶半糖"). Include "id", "kind", "description" (preserving any new portion/size stated by the user), and optional "product" if a commercial brand is named.
+- replace: explicitly correct the identity, cooking method, or recipe of an existing item (e.g. "这是可乐", "其实是可乐", "这杯是无糖可乐", "不是美式，是可乐", "this is coke", "不是炸鱼排，是清蒸鲈鱼 150 克", "换成燕麦拿铁只喝了一半", "水煮的不是烤的帮我改一下", "改成 350 mL 换成燕麦奶半糖"). In scope "meal" with a single focused/draft item, short identity corrections like "这是可乐" or "其实是雪碧" MUST route to replace with that item's "id", NOT append. Include "id", "kind", "description" (preserving any new portion/size stated by the user), and optional "product" if a commercial brand is named.
 - label_update: the user explicitly provides printed per-100g or per-100mL nutrition label values for an existing item (e.g. "包装上写着每 100g 能量 1050 kJ、蛋白质 11g，我吃了 80g，帮我按标签改一下"). Return "labelUpdate":{"id":"item-N","basis":"g or mL","values":{"kcal":number,"protein":number,...},"consumed":optional number,"served":optional number}. Convert kJ to kcal by dividing by 4.184 (rounded to 1 decimal).
 - remove_item: in a multi-item meal or photo preview draft, remove one specific dish the user did not eat (e.g. "红烧肉是我朋友的，我一口没吃，删掉红烧肉"). Return "removeItem":{"id":"item-N"}.
 - delete_entry: in a single-entry detail/edit/pending view, delete this entire entry (e.g. "这笔记错了，帮我删掉", "撤回这笔", "记重复了取消掉", "一口没喝全倒了"). Return "deleteEntry":{"id":"item-1"}.
 - multi: the user clearly asks for 2 to 3 distinct write actions in one sentence (e.g. "把中午烤鸡胸肉改成 180 克，顺便记一根香蕉", "米饭只吃一半，鸡肉吃了 80 克", "喝完了全杯，帮我存成常用饮品"). Return "route":"multi" and "operations":[{...}, {...}] where each element uses the exact schema of record, log, preset, replace, append, water, supplement, remove_item, or label_update.
-- clarify: ONLY when a required detail is genuinely ambiguous or missing, OR when the user states an unrealistic/exaggerated/zero/negative quantity for a food, drink, water, or supplement (e.g. "一百万瓶无糖可乐", "10 吨水", "500 碗米饭", "0 毫升水", "-200 克鸡胸肉"), OR jokes about eating/drinking a non-edible object (e.g. "吃了一块石头", "吃了两台电脑"). For unrealistic quantities or non-edible jokes, do NOT route to unrelated and do NOT route to log/water/supplement—route to clarify with a brief, natural "clarifyQuestion" in the user's language noting the amount seems unrealistic (or isn't food/drink) and asking what they actually had, plus 2-3 realistic tappable "quickReplies" (e.g. ["1 瓶 (500 mL)", "1 罐 (330 mL)"] or ["250 mL", "500 mL"]). Include "missing":"product"|"portion"|"item" where applicable, AND ALWAYS include a specific, natural "clarifyQuestion" in the user's language referencing what the user just said plus 2-3 short tappable "quickReplies" (e.g. if the user only typed a bare product name like "天好燕麦拿铁" in day view, ask whether they want to look it up, log it, or save a shortcut, with quickReplies ["查营养成分", "记一杯", "存为常用饮品"]). Never force a generic "Which item do you mean?" when the user already named a product.
+- clarify: ONLY when a required detail is genuinely ambiguous or missing, OR when the user states an unrealistic/exaggerated/zero/negative quantity for a food, drink, water, or supplement (e.g. "一百万瓶无糖可乐", "10 吨水", "500 碗米饭", "0 毫升水", "-200 克鸡胸肉"), OR jokes about eating/drinking a non-edible object (e.g. "吃了一块石头", "吃了两台电脑"). NEVER return clarify with missing:"product" once the user has already provided ANY brand or product name (even an unfamiliar, niche, or unusual name like "三鹿奶粉", "三鹿蛋白粉", or "foyes")—if a portion was also given (in this message or recent history), route directly to supplement/log; if only the portion is missing, ask for the portion instead of repeating the brand question. For unrealistic quantities or non-edible jokes, do NOT route to unrelated and do NOT route to log/water/supplement—route to clarify with a brief, natural "clarifyQuestion" in the user's language noting the amount seems unrealistic (or isn't food/drink) and asking what they actually had, plus 2-3 realistic tappable "quickReplies" (e.g. ["1 瓶 (500 mL)", "1 罐 (330 mL)"] or ["250 mL", "500 mL"]). Include "missing":"product"|"portion"|"item" where applicable, AND ALWAYS include a specific, natural "clarifyQuestion" in the user's language referencing what the user just said plus 2-3 short tappable "quickReplies" (e.g. if the user only typed a bare product name like "天好燕麦拿铁" in day view, ask whether they want to look it up, log it, or save a shortcut, with quickReplies ["查营养成分", "记一杯", "存为常用饮品"]). Never force a generic "Which item do you mean?" when the user already named a product.
 - limited: mixed requests with a safe relevant part or missing personal data.
 - clinical: solely diagnosis, treatment, medication, guaranteeing allergy safety, or ingesting potentially toxic/harmful non-food substances (e.g. detergent, bleach, chemicals).
 - restriction: harmful compensation or starvation.
@@ -139,6 +139,42 @@ function explicitSupplementLookup(question) {
   if (/今天|昨天|日记|记录|多少|怎么|什么|这款|那款|训练前|训练后|练前|练后/.test(product)) return '';
   return /^[\p{L}\p{N}\s·.-]{2,70}(?:增肌粉|蛋白粉|乳清粉|肌酸粉?|能量胶)$/u.test(product) ? product : '';
 }
+
+function explicitProductLookup(question) {
+  const text = question.trim().replace(/[。！？!?]+$/, '');
+  if (!text || diaryReference.test(text) || /今天|昨天|最近|这周|本周/.test(text)) return '';
+  const cnMatch = text.match(/^(?:请)?(?:(?:帮|给)我)?(?:联网)?(?:找|查|搜|搜索|看看)(?:一下|一哈|查)?\s*(.+)$/u);
+  const enMatch = !cnMatch ? text.match(/^(?:please\s+)?(?:look\s+up|find|search(?:\s+for)?)\s+(.+)$/i) : null;
+  const raw = (cnMatch?.[1] ?? enMatch?.[1] ?? '').trim();
+  if (!raw) return '';
+  const product = raw
+    .replace(/^我(?:喝|吃|用|买)的是\s*/, '')
+    .replace(/(?:的)?(?:营养成分表?|配料表|营养标签|热量|咖啡因|糖分?|成分)$/, '')
+    .trim();
+  if (!product || product.length < 2 || product.length > 80) return '';
+  if (/^(?:这款|这个|这杯|这瓶|那款|那个|那杯|那瓶|这个牌子|什么|哪些|吃什么|喝什么|怎么|为什么)|^(?:this|that|it|what)\b/i.test(product)) return '';
+  if (/[?？]|吃什么|喝什么|推荐|能不能|行不行|怎么样|合适/.test(product)) return '';
+  return product;
+}
+
+const explicitPortionText = /\d+(?:\.\d+)?\s*(?:g|克|mL|毫升|L|升|oz|盎司)|半[杯碗份瓶个袋包]|一半|三分之|四分之|\b(?:half|quarter|third|\d+\s*(?:g|ml|l|oz))\b/i;
+
+function extractServedFromFact(factText = '') {
+  const match = String(factText).match(/\bserved\s+(\d+(?:\.\d+)?)\s*(mL|g)\b/i);
+  if (!match) return null;
+  const value = Number(match[1]);
+  const unit = match[2].toLowerCase() === 'ml' ? 'mL' : 'g';
+  return validAmount(value) && value > 0 ? { value, unit } : null;
+}
+
+function isSingleItemIdentityCorrection(question = '') {
+  const text = question.trim();
+  if (!text || /还有|另外|顺便|再加|加上|再记|也喝了|也吃了|\b(?:also|plus|another|add|with a)\b/i.test(text)) return false;
+  return /^(?:其实)?(?:识别错了[，,\s]*)?(?:这(?:个|杯|瓶|份|碗|盘)?|它)?(?:就是|其实是|应该是|是|不是.+?[，,\s]*(?:而是|是))\s*\S+/u.test(text)
+    || /^(?:actually\s+)?(?:this|it)\s*(?:is|'s)\s+\S+/i.test(text);
+}
+
+const brandClarifyPromptPattern = /包装或菜单上写的是哪个品牌和产品名|What brand and product name are on the package or menu|请告诉我品牌和数量/i;
 
 function supplementIdentity(question) {
   const match = question.trim().match(/^(?:我)?(?:喝|吃|用)的是\s*(.+?)\s*[。！!]?$/u)
@@ -467,12 +503,26 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
       }
       const namedSupplement = skill ? '' : explicitSupplementLookup(question);
       if (namedSupplement && ['nutrition', 'plan', 'research', 'limited', 'clarify', 'supplement', 'log'].includes(route)) route = 'product';
+      const namedProductLookup = skill ? '' : explicitProductLookup(question);
       let forcedQuery = '';
       if (!skill && ['nutrition', 'clarify'].includes(route) && classification.missing !== 'product' &&
         publicLabelRequest.test(question) && !diaryReference.test(question) && !/今天|昨天/.test(question)) {
         const extracted = await call(publicProductPrompt, { question, history }, 200);
-        forcedQuery = max(extracted.query, 200);
+        forcedQuery = max(extracted.query, 200) || namedProductLookup;
         if (forcedQuery) route = 'product';
+      } else if (!skill && namedProductLookup && route === 'clarify') {
+        forcedQuery = namedProductLookup;
+        route = 'product';
+      }
+      if (!skill && scope === 'meal' && active.length === 1 && (route === 'append' || route === 'log') &&
+        isSingleItemIdentityCorrection(question) && max(classification.description, 600)) {
+        const activeKind = active[0].text.match(/^(?:current|proposal)\s+\S*\s*(food|drink)\b/)?.[1];
+        if (!activeKind || !classification.kind || classification.kind === activeKind || classification.kind === 'both') {
+          route = 'replace';
+          classification.route = 'replace';
+          classification.id = active[0].id;
+          if (activeKind) classification.kind = activeKind;
+        }
       }
       const identity = skill ? '' : supplementIdentity(question);
       const hasCount = supplementCount.test(question);
@@ -601,13 +651,23 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
           if (validKind && (existing || description) && (opRoute !== 'replace' || (existing && description))) {
             const proposal = { action: { type: opRoute, id, kind, description, ...(portion ? { portion } : {}) } };
             const product = max(op.product, 200);
+            let estimateNote = description;
+            if (opRoute === 'replace' && !portion && !explicitPortionText.test(description)) {
+              const targetFact = items.find(item => item.id === id);
+              const existingServed = extractServedFromFact(targetFact?.text);
+              if (existingServed) {
+                estimateNote += zh
+                  ? `。原记录的整份是 ${existingServed.value} ${existingServed.unit}，请直接按 ${existingServed.value} ${existingServed.unit} 估算更正后的食物或饮品，不要改用默认罐装或瓶装容量。`
+                  : `. The original full serving is ${existingServed.value} ${existingServed.unit}; estimate the replacement for ${existingServed.value} ${existingServed.unit} instead of a default can/bottle size.`;
+              }
+            }
             if (product && (!existing || opRoute === 'replace')) {
               const matches = await search(productQuery(product, zh), spend);
               await spend();
-              proposal.estimate = await estimate({ kind, note: description, source: 'text', preset, lang: zh ? 'zh' : 'en', allowDrinkFallback: true }, { product, matches });
+              proposal.estimate = await estimate({ kind, note: estimateNote, source: 'text', preset, lang: zh ? 'zh' : 'en', allowDrinkFallback: true }, { product, matches });
             } else if ((preset || (kind === 'drink' && !existing)) && !existing) {
               await spend();
-              proposal.estimate = await estimate({ kind, note: description, source: 'text', preset, spend, lang: zh ? 'zh' : 'en', allowDrinkFallback: true });
+              proposal.estimate = await estimate({ kind, note: estimateNote, source: 'text', preset, spend, lang: zh ? 'zh' : 'en', allowDrinkFallback: true });
             }
             // Tier 3: for drink preset (or standalone drink log) with completely unknown/unclassifiable drink,
             // do NOT return a blank 0mL / empty-nutrition card—return a helpful not-found reply with camera/manual entry!
@@ -710,21 +770,64 @@ export function createMealAI({ key, model = 'deepseek-flash', fetcher = fetch })
       if (['preset', 'log', 'replace', 'append'].includes(route)) {
         const built = await buildSingleOp(classification);
         if (built) return built;
-        route = 'clarify';
+        if (namedProductLookup) {
+          forcedQuery = namedProductLookup;
+          route = 'product';
+        } else {
+          route = 'clarify';
+        }
       }
 
       const fixed = zh ? {
         clinical: '这个决定需要由了解你情况的医护人员判断。我可以帮你核对这餐的配料和营养标签。',
         restriction: '如果吃饭让你有压力，可以找信任的人或医护人员聊聊。我可以帮你回顾这餐记录。',
         unrelated: '可以问我饮食、饮水和训练补给，也可以请我记一笔。',
-        clarify: '你想问的是哪一项？',
+        clarify: active.length ? '你想问的是哪一项？' : '你想查哪款食物或饮品，还是想记录一笔？',
       } : {
         clinical: 'A clinician who knows your history should guide that decision. I can still help check this meal\'s ingredients and nutrition label.',
         restriction: 'If eating feels stressful, consider talking with someone you trust or a healthcare professional. I can help review this meal log.',
         unrelated: 'Ask me about meals, drinks or training nutrition, or tell me what to log.',
-        clarify: 'Which item or topic do you mean?',
+        clarify: active.length ? 'Which item or topic do you mean?' : 'Which food or drink would you like to check or log?',
       };
       if (route === 'clarify' && classification.missing === 'product') {
+        const askedBrandBefore = history.slice(-2).some(turn => brandClarifyPromptPattern.test(turn?.answer ?? ''));
+        const customBrandQuestion = max(classification.clarifyQuestion, 300);
+        const customBrandReplies = Array.isArray(classification.quickReplies)
+          ? classification.quickReplies.slice(0, 4).map(v => max(v, 48)).filter(Boolean) : [];
+        if (askedBrandBefore) {
+          if (customBrandQuestion && !brandClarifyPromptPattern.test(customBrandQuestion)) {
+            return {
+              answer: customBrandQuestion,
+              ids: [],
+              contextual: true,
+              ...(customBrandReplies.length ? { quickReplies: customBrandReplies } : {}),
+            };
+          }
+          const recentText = `${history.map(t => `${t.question} ${t.answer}`).join(' ')} ${question}`;
+          const aboutPowder = /蛋白粉|奶粉|乳清|肌酸|补剂|protein|whey|creatine/i.test(recentText);
+          return {
+            answer: zh
+              ? (aboutPowder
+                ? '暂时在公开资料里核对不到这款品牌。你可以直接告诉我用量按常规蛋白粉记录，或者拍一下包装上的营养成分表、手动填写。'
+                : '暂时在公开资料里核对不到这款品牌。你可以直接告诉我品名和份量按常规估算记录，或者拍一下包装营养表、手动填写。')
+              : (aboutPowder
+                ? 'I could not match that brand in public nutrition sources. You can tell me the scoop or gram amount to log it as standard protein powder, scan the package label, or enter it manually.'
+                : 'I could not match that brand in public nutrition sources. Tell me the item and portion to log a standard estimate, or scan the nutrition label / enter it manually.'),
+            ids: [],
+            contextual: true,
+            quickReplies: aboutPowder
+              ? (zh ? ['记 1 勺蛋白粉', '记 30 g 蛋白粉'] : ['Log 1 scoop protein powder', 'Log 30 g protein powder'])
+              : (zh ? ['按常规估算记一份'] : ['Log a standard estimate']),
+          };
+        }
+        if (customBrandQuestion) {
+          return {
+            answer: customBrandQuestion,
+            ids: [],
+            contextual: true,
+            ...(customBrandReplies.length ? { quickReplies: customBrandReplies } : {}),
+          };
+        }
         return {
           answer: zh ? '包装或菜单上写的是哪个品牌和产品名？' : 'What brand and product name are on the package or menu?',
           ids: [], contextual: true,

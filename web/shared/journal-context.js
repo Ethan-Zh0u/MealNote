@@ -404,6 +404,38 @@ function hasExplicitNewPortion(description = '') {
   return /\d+(?:\.\d+)?\s*(?:g|克|mL|毫升|L|升|oz|盎司)|半[杯碗份瓶个袋包]|一半|三分之|四分之|\b(?:half|quarter|third|\d+\s*(?:g|ml|l|oz))\b/i.test(description);
 }
 
+function scaleServingTo(item, targetServed) {
+  if (!validAmount(targetServed) || targetServed <= 0) return item;
+  const currentServed = validAmount(item.nutritionBasis) && item.nutritionBasis > 0
+    ? item.nutritionBasis
+    : (validAmount(item.served) && item.served > 0 ? item.served : null);
+  const roundedTarget = roundAmount(targetServed);
+  if (!currentServed || currentServed === roundedTarget) {
+    return {
+      ...item,
+      served: roundedTarget,
+      nutritionBasis: roundedTarget,
+      ...(item.volumeEstimated ? { volumeEstimated: false } : {}),
+    };
+  }
+  const scale = roundedTarget / currentServed;
+  const nutrition = Object.fromEntries(
+    Object.entries(item.nutrition ?? {}).map(([key, value]) => [
+      key,
+      validAmount(value) ? roundAmount(value * scale) : value,
+    ]),
+  );
+  return {
+    ...item,
+    served: roundedTarget,
+    nutrition,
+    nutritionBasis: roundedTarget,
+    ...(item.volumeEstimated ? { volumeEstimated: false } : {}),
+  };
+}
+
+const defaultVolumeUncertainty = /未说明容量|未标注净液量|默认估算|按常见.*(?:罐装|瓶装|杯型)|assumed\s+\d+\s*mL|default(?:ed)?\s+to\s+\d+\s*mL/i;
+
 export async function resolveAction(reply, targets, estimate, settings = {}, lang = 'en') {
   if (!reply || typeof reply !== 'object') return null;
   const { change, action, labelUpdate, removeItem, deleteEntry } = reply;
@@ -511,6 +543,15 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
     const old = target.item;
     let next = items[0];
     let revised = next;
+    let uncertainties = result.uncertainties;
+    const sameUnit = amountUnit(old) === amountUnit(next);
+    const keepOldServing = !userGavePortion && sameUnit && validAmount(old.served) && old.served > 0;
+    if (keepOldServing && next.served !== old.served) {
+      next = scaleServingTo(next, old.served);
+      if (Array.isArray(uncertainties)) {
+        uncertainties = uncertainties.filter(note => !defaultVolumeUncertainty.test(String(note ?? '')));
+      }
+    }
     if (action.portion) {
       revised = applyPortion(next, action.portion) ?? next;
     } else if (userGavePortion && (validAmount(next.consumed) || validAmount(next.servingFraction))) {
@@ -518,7 +559,7 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
       revised = next;
     } else {
       const ratio = old.served > 0 && old.consumed != null ? old.consumed / old.served : old.servingFraction;
-      const measured = validAmount(old.consumed) && amountUnit(old) === amountUnit(next);
+      const measured = validAmount(old.consumed) && sameUnit;
       if (measured && next.served != null && next.served < old.consumed) next = { ...next, served: old.consumed };
       revised = measured
         ? applyPortion(next, { kind: 'amount', value: old.consumed, unit: amountUnit(old) })
@@ -532,7 +573,7 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
       items: [{ ...revised, id: old.id, original: old.original ?? next.original }],
       target,
       before: old,
-      uncertainties: result.uncertainties,
+      uncertainties,
     };
   }
 

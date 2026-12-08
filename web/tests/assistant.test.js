@@ -802,3 +802,94 @@ test('pure dismissal and acknowledgments end the turn cleanly without calling th
   assert.match(ack.answer, /随时/);
   assert.equal(calls.length, 0);
 });
+
+test('correcting a 450 mL drink to cola routes to replace and preserves the 450 mL serving volume', async () => {
+  const { ai, calls } = mockAI([
+    { route: 'append', kind: 'drink', description: '可乐', product: '可口可乐' },
+    { results: [{ url: 'https://www.coca-cola.com/product', title: 'Product Coca-Cola Classic', snippet: '145 kcal per 330 mL can' }] },
+    {
+      items: [{
+        name: '可口可乐 可乐',
+        kind: 'drink',
+        served: 330,
+        nutrition: { kcal: 145, carbs: 36.3, sugar: 36.3, protein: 0, caffeine: 24 },
+        sourceMatch: 'exact',
+        sourceIds: ['web-source-1'],
+      }],
+      uncertainties: ['未说明容量，按常见 330 mL 罐装估算'],
+    },
+  ]);
+
+  const drink = {
+    id: 'd-450',
+    kind: 'drink',
+    name: '麦当劳冰美式（大杯）',
+    served: 450,
+    consumed: 450,
+    nutrition: { kcal: 10, caffeine: 200 },
+  };
+  const ctx = journalContext({
+    records: [],
+    day: '2026-12-08',
+    current: { id: 'r-450', day: '2026-12-08', created: Date.now(), kind: 'drink', name: drink.name, items: [drink] },
+    view: 'drink',
+    draft: true,
+  });
+
+  const reply = await ai.ask({
+    scope: 'meal',
+    question: '这是可乐',
+    facts: ctx.facts,
+    history: [],
+    spend() {},
+  });
+  assert.equal(reply.action?.type, 'replace');
+  assert.equal(reply.action?.id, 'item-1');
+  const estimateInput = JSON.stringify(calls.at(-1)?.data ?? {});
+  assert.match(estimateInput, /450 mL/);
+
+  const resolved = await resolveAction(reply, ctx.byId, async () => { throw new Error('should use server estimate'); }, {}, 'zh');
+  assert.equal(resolved?.type, 'update');
+  assert.equal(resolved.items[0].id, 'd-450');
+  assert.equal(resolved.items[0].served, 450);
+  assert.equal(resolved.items[0].consumed, 450);
+  assert.equal(resolved.items[0].nutrition.kcal, 197.7);
+  assert.equal(resolved.items[0].nutrition.caffeine, 32.7);
+  assert.deepEqual(resolved.uncertainties, []);
+});
+
+test('brand clarify does not repeat the same brand prompt after the user already answered', async () => {
+  const { ai } = mockAI([
+    { route: 'clarify', missing: 'product' },
+  ]);
+  const reply = await ai.ask({
+    scope: 'day',
+    question: '三鹿蛋白粉',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [
+      { question: '三鹿奶粉 1勺', answer: '包装或菜单上写的是哪个品牌和产品名？' },
+    ],
+    spend() {},
+  });
+  assert.doesNotMatch(reply.answer, /包装或菜单上写的是哪个品牌和产品名/);
+  assert.match(reply.answer, /公开资料|核对不到/);
+  assert.ok(reply.quickReplies?.length >= 1);
+});
+
+test('explicit drink lookup like 找一下天好的燕麦拿铁 never falls back to generic item clarify', async () => {
+  const { ai } = mockAI([
+    { route: 'clarify' },
+    { query: null },
+    { results: [] },
+  ]);
+  const reply = await ai.ask({
+    scope: 'day',
+    question: '找一下天好的燕麦拿铁',
+    facts: [{ id: 'view', text: 'Viewing day.' }],
+    history: [],
+    spend() {},
+  });
+  assert.doesNotMatch(reply.answer, /你想问的是哪一项/);
+  assert.match(reply.answer, /天好的燕麦拿铁/);
+  assert.ok(reply.quickReplies?.length >= 1);
+});
