@@ -9,7 +9,7 @@ const examples = {
   F01: [{ name: '米饭', served: 150 }, { name: '水煮蛋', served: 100 }],
   F02: [{ name: '米饭', kind: 'food', served: 150 }, { name: '冰美式', kind: 'drink', served: 400, servingFraction: 0.5 }],
   M05: [{ name: '豆腐', served: null }],
-  B06: [{ name: '瑞幸大杯美式', served: 400, sourceMatch: 'exact', sourceIds: ['web-source-1'] }],
+  B06: [{ name: '瑞幸大杯美式', served: 400, nutrition: { caffeine: 120 }, sourceMatch: 'exact', sourceIds: ['web-source-1'] }],
 };
 
 function simulatedUpstream(testCase, requests) {

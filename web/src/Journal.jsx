@@ -7,11 +7,11 @@ import { markLocalDeleted, pushDelete, pushRecord, pushSetting, recordLocalSetti
 import { amountUnit, intake, recordItems, summarize } from '../shared/nutrition.js';
 import { dailyAdvice } from '../shared/advice.js';
 import { DailyOverview, NutrientChart } from './DailyPlan.jsx';
-import { drinkPreset, revisedRecord, waterItem } from '../shared/journal-context.js';
+import { drinkPreset, mealName, revisedRecord, waterItem } from '../shared/journal-context.js';
 import { Conversation } from './Conversation.jsx';
 import { RecordEditor } from './RecordEditor.jsx';
 import { builtInSkills, Drinks, PendingDrink, Skills, Supplement, WaterLog } from './JournalTools.jsx';
-import { Amount, AskEntry, Disclosure, Meta, number, portionText, PortionRuler, Sources, SupplementAmounts, time, Top, useCalibrated } from './ui.jsx';
+import { Amount, AskEntry, Disclosure, ItemEnergy, Meta, number, portionText, PortionRuler, Sources, SupplementAmounts, time, Top, useCalibrated } from './ui.jsx';
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
@@ -146,6 +146,7 @@ function Details({ record, close, edit, ask, remove, skills }) {
     {recordItems(record).map(item => <div className="record-edit-row stack" key={item.id}>
       <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{portionText(item)}</span>}</div>
       <PortionRuler served={item.served} original={item.original?.served ?? null} consumed={item.consumed} unit={amountUnit(item)} />
+      {(total.kcal.total > 1 || item.fallbackLabel) && <ItemEnergy item={item} />}
       {item.kind === 'supplement' && <SupplementAmounts item={item} />}
       {item.referenceRecipe && <Meta>{tr('Recommended order', '官网推荐点单')} · {item.referenceRecipe}</Meta>}
       <Sources links={item.sources} />
@@ -336,7 +337,7 @@ export function Journal({ account, signOut, offline }) {
     const copies = items.map(item => ({ ...item, id: crypto.randomUUID() }));
     await persist({ id: crypto.randomUUID(), items: copies, day, created: logTime(),
       kind: items.length === 1 ? items[0].kind : 'both',
-      name: items.map(i => i.name).join(lang === 'zh' ? '、' : ', ').slice(0, 100) });
+      name: mealName(items, { lang }) });
   }
   function logDrink(tag) { return logItems([drinkPreset(tag)]); }
   async function editItem(before, item) {

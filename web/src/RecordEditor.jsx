@@ -3,12 +3,12 @@ import { Check, Clock3, Plus, ScanText, Sparkles, X } from 'lucide-react';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
 import { catalogName, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
-import { drinkPreset, estimatedItem } from '../shared/journal-context.js';
+import { drinkPreset, estimatedItem, mealName } from '../shared/journal-context.js';
 import { drinkNutrition } from '../shared/drink.js';
 import { drinks, foods } from '../shared/catalog.js';
 import { amount, amountUnit, fields, readLabel, recordItems, summarize, validAmount } from '../shared/nutrition.js';
 import { localDay } from './local.js';
-import { Amount, AskEntry, Disclosure, Meta, number, portionText, Sources, Top } from './ui.jsx';
+import { Amount, AskEntry, Disclosure, ItemEnergy, Meta, number, portionText, Sources, Top } from './ui.jsx';
 
 export const blankItem = kind => ({ id: crypto.randomUUID(), kind, name: '', served: null, consumed: null, nutrition: {}, source: 'manual' });
 const ready = item => item.name.trim() && [item.served, item.consumed].every(n => n == null || validAmount(n)) &&
@@ -248,7 +248,7 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       setConversation(next.conversation ?? []);
       setHistory(next.portionHistory ?? []);
       setRevision(next.revision);
-      if (next.name !== preview.name && items.length === 1) setTitle(next.name);
+      if (title.trim() && next.name !== preview.name) setTitle(next.name);
     });
   }
   function renderRecord(pending = false) {
@@ -258,7 +258,7 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       ...previous,
       revision: factChanged && revision === previous.revision ? crypto.randomUUID() : revision, portionHistory: history,
       id: previous?.id ?? entry.id, day, kind: recorded.length === 1 ? recorded[0].kind : recorded.length ? 'both' : entry.kind,
-      name: title.trim() || recorded.map(item => item.name).join(lang === 'zh' ? '、' : ', ').slice(0, 100),
+      name: mealName(recorded, { lang, previous, title: title.trim() }),
       created: new Date(day + 'T' + at).getTime(),
       items: recorded, conversation,
       photos: source === 'receipt' ? [] : photos.map(({ data }) => ({ data })),
@@ -473,6 +473,7 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
             </label>
             {selected && <small>{portionText(item)}{item.kind === 'drink' && item.consumed == null &&
               item.servingFraction != null && tr(' · volume unknown', ' · 容量未知')}</small>}
+            {selected && (items.length > 1 || item.fallbackLabel) && <ItemEnergy item={item} />}
             {selected && item.label && <Meta>{tr(`Label per 100 ${item.label.basis}`, `标签每 100 ${item.label.basis}`)}</Meta>}
           </div>;
         })}

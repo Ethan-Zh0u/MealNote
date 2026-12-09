@@ -1,4 +1,5 @@
 import { buildCategoryDrinkEstimate } from './drink.js';
+import { countedFood, hasExplicitPortion } from './portion-text.js';
 import { amount, amountUnit, fields, intake, nutrients, recordItems, roundAmount, summarize, validAmount } from './nutrition.js';
 
 export const supplementNames = {
@@ -218,6 +219,19 @@ export function drinkPreset(item) {
 }
 
 export function applyPortion(item, change) {
+  if (change?.kind === 'count' && ['food', 'drink'].includes(item.kind) && ['g', 'mL'].includes(amountUnit(item))) {
+    const old = countedFood(item.name);
+    if (!old?.name || !(item.served > 0) || !Number.isInteger(change.value) || change.value < 1 || change.value > 99) return null;
+    const serving = roundAmount(item.served * change.value / old.count);
+    if (!validAmount(serving) || serving <= 0 || serving > 5000) return null;
+    return {
+      ...scaleServingTo(item, serving),
+      ...(validAmount(item.fixedCaffeine) ? { fixedCaffeine: roundAmount(item.fixedCaffeine * change.value / old.count) } : {}),
+      name: `${old.name}（${change.value} ${old.unit}）`,
+      consumed: serving,
+      servingFraction: null,
+    };
+  }
   if (change?.kind === 'fraction' && validAmount(change.value) && change.value <= 10) {
     const consumed = item.served > 0 ? roundAmount(item.served * change.value) : null;
     const nextServed = item.served > 0 && consumed != null && consumed > item.served ? consumed : item.served;
@@ -379,17 +393,33 @@ export function estimatedItem(item, sources = []) {
   return estimate;
 }
 
+export function mealName(items, { lang, previous, title = previous?.name } = {}) {
+  const join = (list, separator) => list.map(item => item.name).join(separator).slice(0, 100);
+  if (title) {
+    if (title !== previous?.name || !items.length) return title;
+    const before = recordItems(previous);
+    // Older appends left the auto-title one item behind. Recognize it on the next edit.
+    const last = before.at(-1).name;
+    const loggedLast = previous.conversation?.some(turn => turn.isActionLog &&
+      (turn.answer === `已将${last}加入这餐。` || turn.answer === `Added ${last} to this meal.`));
+    const separator = ['、', ', '].find(value => join(before, value) === title ||
+      (loggedLast && join(before.slice(0, -1), value) === title));
+    if (!separator) return title;
+    if (before.length > 1) return join(items, separator);
+  }
+  return join(items, lang === 'zh' ? '、' : ', ');
+}
+
 export function revisedRecord(record, updated) {
   const previous = recordItems(record);
   const index = previous.findIndex(item => item.id === updated.id);
   if (index === -1) return null;
   const items = previous.map((item, position) => position === index ? updated : item);
-  const name = items.length === 1 && record.name === previous[index].name ? updated.name : record.name;
   return {
     ...record,
     items,
     revision: crypto.randomUUID(),
-    name,
+    name: mealName(items, { previous: record }),
     portionHistory: [...(record.portionHistory ?? []), {
       when: Date.now(),
       name: updated.name,
@@ -398,10 +428,6 @@ export function revisedRecord(record, updated) {
       servingFraction: updated.servingFraction,
     }],
   };
-}
-
-function hasExplicitNewPortion(description = '') {
-  return /\d+(?:\.\d+)?\s*(?:g|克|mL|毫升|L|升|oz|盎司)|半[杯碗份瓶个袋包]|一半|三分之|四分之|\b(?:half|quarter|third|\d+\s*(?:g|ml|l|oz))\b/i.test(description);
 }
 
 function scaleServingTo(item, targetServed) {
@@ -506,7 +532,7 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
   }
 
   let description = action.description;
-  const userGavePortion = Boolean(action.portion) || hasExplicitNewPortion(description);
+  const userGavePortion = Boolean(action.portion) || hasExplicitPortion(description, action.kind);
   if (action.type === 'replace') {
     const old = target.item;
     if (!userGavePortion && validAmount(old.served) && old.served > 0) {

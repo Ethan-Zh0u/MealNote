@@ -4,11 +4,13 @@ import { amountUnit, fields, intake, nutrients, proposedChange, recordItems, rou
 import { api } from './api.js';
 import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
 import { ItemInputs } from './RecordEditor.jsx';
+import { foodCountReply } from '../shared/portion-text.js';
 import {
   applyPortion,
   drinkPreset,
   genericWheyPer100g,
   journalContext,
+  mealName,
   resolveOperations,
   revisedRecord,
   supplementNames,
@@ -332,11 +334,16 @@ export function Conversation({
     setPending(q);
     setText('');
     try {
-      if (!direct && !config.questions) throw new Error(tr('AI is offline. Saved portions and local edits are available.', 'AI 暂不可用，仍可查已记份量、修改记录。'));
       const { facts, byId } = context();
+      const countReply = !skill && initial && (!preview || ['update', 'append', 'log'].includes(preview.type))
+        ? foodCountReply(q, [...byId].flatMap(([id, { item, origin }]) =>
+          origin === (preview ? 'proposal' : 'current') && ['food', 'drink'].includes(item.kind)
+            ? [{ id, name: item.name, kind: item.kind, served: item.served }] : []))
+        : null;
+      if (!direct && !countReply && !config.questions) throw new Error(tr('AI is offline. Saved portions and local edits are available.', 'AI 暂不可用，仍可查已记份量、修改记录。'));
       const history = savedTurns(record).filter(turn => turn.contextual && turn.task === skill?.id &&
         (turn.revision ?? '') === (record.revision ?? '')).slice(-4).map(({ question, answer }) => ({ question, answer }));
-      const reply = direct ? { answer: direct, ids: [], contextual: true } : await api('/ask', {
+      const reply = direct ? { answer: direct, ids: [], contextual: true } : countReply ?? await api('/ask', {
         method: 'POST', signal: controller.signal, body: {
           question: q, facts, history, scope: initial ? 'meal' : 'day',
           ...(skill ? { skill: JSON.stringify({ instruction: skill.instruction, fields: prompts }) } : {}),
@@ -455,7 +462,7 @@ export function Conversation({
           items: remaining,
           removedItemIds: [item.id],
           revision: crypto.randomUUID(),
-          name: remaining.map(v => v.name).join(lang === 'zh' ? '、' : ', ').slice(0, 100) || record.name,
+          name: mealName(remaining, { lang, previous: record }),
         };
         message = tr(`Removed ${item.name} from this meal.`, `已从这餐移除「${item.name}」。`);
       } else if (type === 'append') {
@@ -467,7 +474,7 @@ export function Conversation({
             items: merged,
             revision: crypto.randomUUID(),
             kind: merged.length === 1 ? merged[0].kind : 'both',
-            name: record.name || merged.map(v => v.name).join(lang === 'zh' ? '、' : ', ').slice(0, 100),
+            name: mealName(merged, { lang, previous: record }),
           };
           message = tr(`Added ${copies.map(i => i.name).join(', ')} to this meal.`, `已将${copies.map(i => i.name).join('、')}加入这餐。`);
         } else {
@@ -493,7 +500,10 @@ export function Conversation({
         }
         message = tr(`Logged ${preview.items.map(i => i.name).join(', ')}.`, `已记录${preview.items.map(i => i.name).join('、')}。`);
       } else {
-        message = tr(`Updated ${item.name} to ${portionText(item)}.`, `已把${item.name}改为${portionText(item)}。`);
+        const oldName = preview.before?.name;
+        message = oldName && oldName !== item.name
+          ? tr(`Changed ${oldName} to ${item.name} · ${portionText(item)}.`, `已把「${oldName}」改为「${item.name}」，共 ${portionText(item)}。`)
+          : tr(`Updated ${item.name} to ${portionText(item)}.`, `已把${item.name}改为${portionText(item)}。`);
         if (preview.target?.origin === 'saved') {
           await onEdit(preview.target.row, item);
         } else {

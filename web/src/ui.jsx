@@ -21,6 +21,16 @@ export function Amount({ label, value, onChange, max = 100000, ...props }) {
 }
 export function Meta({ children }) { return <p className="muted">{children}</p>; }
 
+export function ItemEnergy({ item }) {
+  const { lang, tr } = useI18n();
+  const kcal = intake(item).kcal;
+  const reference = item.estimateTier === 'category_estimate' && !validAmount(item.label?.values?.kcal)
+    ? item.fallbackLabel : null;
+  if (kcal == null) return item.estimateTier === 'unverified' ? <Meta>{tr('Calories unknown', '热量未知')}</Meta> : null;
+  return <Meta>{number(kcal)} {nutrientUnit('kcal', lang)}
+    {reference && tr(` · Estimated from ${reference}`, ` · 按${reference}估算`)}</Meta>;
+}
+
 export function SupplementAmounts({ item }) {
   const { lang, tr } = useI18n();
   const values = intake(item);

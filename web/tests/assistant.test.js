@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { cleanEstimate, cleanUrl, createMealAI } from '../server/deepseek.js';
-import { applyPortion, clockFact, dayFacts, drinkPreset, estimatedItem, journalContext, resolveAction, resolveOperations, revisedRecord } from '../shared/journal-context.js';
+import { applyPortion, clockFact, dayFacts, drinkPreset, estimatedItem, journalContext, mealName, resolveAction, resolveOperations, revisedRecord } from '../shared/journal-context.js';
+import { foodCountReply } from '../shared/portion-text.js';
 import { intake, proposedChange, summarize } from '../shared/nutrition.js';
 import { shot } from '../src/capture.js';
 import { recordsFor, saveRecord } from '../src/local.js';
@@ -50,6 +51,112 @@ test('a half-cup update in a mixed meal changes only the intended item after con
   assert.equal(shortcut.items[0].consumed, 400);
   assert.equal(next.items[1].consumed, 200);
   assert.notEqual(shortcut.items[0].id, drink.id);
+});
+
+test('两个蛋 edits the existing fried egg in a mixed meal and persists the new title and totals', async () => {
+  const noodles = { ...rice, name: '铁板牛肉炒面', served: 450, consumed: 450, nutrition: { kcal: 790, protein: 36 } };
+  const egg = estimatedItem({ kind: 'food', name: '煎蛋（1 个）', served: 55, nutrition: { kcal: 90, protein: 6.5 } });
+  const current = { ...meal([noodles, egg]), name: '铁板牛肉炒面、煎蛋（1 个）' };
+  const { facts, byId } = journalContext({ day, records: [current], current, view: 'meal' });
+  const { ai, calls } = mockAI([{ route: 'append', kind: 'food', description: '两个煎蛋' }]);
+  const reply = await ai.ask({ scope: 'meal', question: '两个蛋', facts, history: [] });
+  assert.equal(reply.change?.id, 'item-2');
+  assert.equal(calls.length, 0);
+  const [preview] = await resolveOperations(reply, byId, () => assert.fail('No new estimate needed'));
+  assert.equal(preview.type, 'update');
+  assert.equal(preview.before, egg);
+  assert.equal(egg.consumed, 55);
+  const next = revisedRecord(current, preview.items[0]);
+  assert.equal(next.items[0], noodles);
+  assert.equal(next.items[1].id, egg.id);
+  assert.equal(next.items[1].original, egg.original);
+  assert.equal(next.items[1].served, 110);
+  assert.equal(next.items[1].consumed, 110);
+  assert.equal(next.portionHistory[0].amount, 110);
+  assert.equal(summarize([next]).kcal.value, 970);
+  assert.equal(summarize([next]).protein.value, 49);
+  await saveRecord({ ...next, account: 'egg-count-test' });
+  const [saved] = await recordsFor('egg-count-test');
+  assert.deepEqual(saved.items.map(i => i.name), ['铁板牛肉炒面', '煎蛋（2 个）']);
+  assert.equal(saved.name, '铁板牛肉炒面、煎蛋（2 个）');
+  const followUp = journalContext({ day, records: [saved], current: saved, view: 'meal' });
+  assert.match(followUp.facts.find(f => f.id === 'view').text, /煎蛋（2 个）/);
+});
+
+test('count edits in a draft set absolute quantities and preserve custom titles', async () => {
+  const egg = { ...rice, name: '煎蛋(2个)', served: 110, consumed: 110, nutrition: { kcal: 180 } };
+  let current = meal([egg]);
+  const { ai } = mockAI([]);
+  for (const [question, count] of [['2个鸡蛋', 2], ['把煎蛋改成三个', 3], ['一个蛋', 1]]) {
+    const { facts, byId } = journalContext({ day, records: [], current, view: 'meal', draft: true });
+    const reply = await ai.ask({ scope: 'meal', question, facts, history: [] });
+    const preview = await resolveAction(reply, byId);
+    current = revisedRecord(current, preview.items[0]);
+    assert.equal(current.name, 'Lunch');
+    assert.equal(current.items[0].name, `煎蛋（${count} 个）`);
+    assert.equal(current.items[0].served, count * 55);
+    assert.equal(summarize([current]).kcal.value, count * 90);
+  }
+});
+
+test('explicit additions and day logs stay separate, and two possible egg targets need clarification', async () => {
+  const egg = { ...rice, name: '煎蛋（1 个）', served: 55, consumed: 55 };
+  const current = meal([egg]);
+  const { facts } = journalContext({ day, records: [], current, view: 'meal' });
+  const { ai } = mockAI([
+    { route: 'append', kind: 'food', description: '两个煎蛋' },
+    { route: 'log', kind: 'food', description: '两个鸡蛋' },
+  ]);
+  const addition = await ai.ask({ scope: 'meal', question: '再加两个蛋', facts, history: [] });
+  assert.equal(addition.action.type, 'append');
+  const dayFacts = journalContext({ day, records: [current], view: 'day' }).facts;
+  const log = await ai.ask({ scope: 'day', question: '两个蛋', facts: dayFacts, history: [] });
+  assert.equal(log.action.type, 'log');
+  const mixed = meal([egg, { ...egg, id: 'boiled', name: '水煮蛋（1 个）' }]);
+  const mixedFacts = journalContext({ day, records: [], current: mixed, view: 'meal' }).facts;
+  const unclear = await ai.ask({ scope: 'meal', question: '两个蛋', facts: mixedFacts, history: [] });
+  assert.match(unclear.answer, /哪一项/);
+  assert.equal(unclear.change ?? unclear.action, undefined);
+});
+
+test('count matching requires a specific food and distinguishes a correction from an extra or a question', () => {
+  const egg = { id: 'item-2', name: '煎蛋（1 个）' };
+  const others = [{ id: 'item-1', name: '蛋炒饭（1 份）' }, { id: 'item-3', name: '蛋挞（1 个）' }];
+  const foods = [egg, ...others];
+  for (const text of ['两个蛋', '2 个煎蛋', '从一个蛋改成两个蛋', '不是一个蛋，是两个蛋']) {
+    assert.deepEqual(foodCountReply(text, foods).change, { id: egg.id, kind: 'count', value: 2 });
+  }
+  assert.equal(foodCountReply('两个蛋', others), null);
+  for (const text of ['再加两个蛋', '还吃了两个蛋', '两个蛋有多少热量？', '如果吃两个蛋', '两个水煮蛋']) {
+    assert.equal(foodCountReply(text, foods), null);
+  }
+  assert.equal(foodCountReply('两个蛋挞', foods).change.id, 'item-3');
+});
+
+test('a counted food replacement honors the stated count instead of reusing the old weight', async () => {
+  const current = meal([{ ...rice, name: '煎蛋', served: 55, consumed: 55 }]);
+  const { byId } = journalContext({ day, records: [], current, view: 'meal' });
+  const reply = { action: { type: 'replace', id: 'item-1', kind: 'food', description: '水煮蛋（2 个）' } };
+  const result = await resolveAction(reply, byId, async (kind, note) => {
+    assert.equal(note, '水煮蛋（2 个）');
+    return { items: [{ kind, name: note, served: 100, nutrition: { kcal: 143 } }] };
+  });
+  assert.equal(result.items[0].consumed, 100);
+  assert.equal(intake(result.items[0]).kcal, 143);
+});
+
+test('generated meal names follow additions, removals and repairs to older duplicate records', () => {
+  const egg = { id: 'egg', name: '煎蛋（1 个）' };
+  const pair = { id: 'pair', name: '煎蛋（2 个）' };
+  const previous = { ...meal([rice, egg]), name: 'Rice、煎蛋（1 个）' };
+  const items = [...previous.items, pair];
+  assert.equal(mealName(items, { previous }), 'Rice、煎蛋（1 个）、煎蛋（2 个）');
+  assert.equal(mealName([rice], { previous }), 'Rice');
+  assert.equal(mealName(items, { previous: meal([rice, egg]) }), 'Lunch');
+  assert.equal(mealName(items, { previous, title: '自定义午餐' }), '自定义午餐');
+  const stale = { ...previous, items, conversation: [{ isActionLog: true, answer: '已将煎蛋（2 个）加入这餐。' }] };
+  assert.equal(mealName([rice, pair], { previous: stale }), 'Rice、煎蛋（2 个）');
+  assert.equal(mealName([rice, pair], { previous: { ...previous, name: 'Rice, 煎蛋（1 个）' }, lang: 'zh' }), 'Rice, 煎蛋（2 个）');
 });
 
 test('an unknown-size shortcut preserves one serving without inventing mL', () => {
@@ -937,4 +1044,45 @@ test('serving direction lookup uses serving query terms, strips leaked web-sourc
   assert.equal(gainerFallback[0].estimateTier, 'category_estimate');
   assert.equal(gainerFallback[0].nutrition.kcal, 193);
   assert.equal(gainerFallback[0].nutrition.protein, 11);
+});
+
+test('count corrections also update the original food and drink across different measures', async () => {
+  const cases = [
+    ['包子（1 个）', '两个包子', '包子（2 个）', 2],
+    ['香蕉（1 根）', '把香蕉改成三根', '香蕉（3 根）', 3],
+    ['吐司（4 片）', '两片吐司', '吐司（2 片）', 0.5],
+    ['饺子（8 个）', '十二个饺子', '饺子（12 个）', 1.5],
+    ['米饭（1 碗）', '两碗米饭', '米饭（2 碗）', 2],
+    ['可乐（1 瓶）', '两瓶可乐', '可乐（2 瓶）', 2, 'drink'],
+    ['一杯拿铁', '拿铁改成三杯', '拿铁（3 杯）', 3, 'drink'],
+  ];
+  for (const [name, question, expected, ratio, kind = 'food'] of cases) {
+    const item = { id: 'target', kind, name, served: 200, consumed: 200, nutrition: { kcal: 160 },
+      ...(kind === 'drink' ? { fixedCaffeine: 30 } : {}) };
+    const current = { ...meal([rice, item]), name: 'Rice、' + name };
+    const { facts, byId } = journalContext({ day, records: [], current, view: 'meal' });
+    const reply = await mockAI([]).ai.ask({ scope: 'meal', question, facts, history: [] });
+    const preview = await resolveAction(reply, byId);
+    assert.equal(preview.type, 'update');
+    const next = revisedRecord(current, preview.items[0]);
+    assert.equal(next.name, 'Rice、' + expected);
+    assert.deepEqual(next.items.map(i => i.id), [rice.id, item.id]);
+    assert.equal(next.items[1].consumed, 200 * ratio);
+    assert.equal(summarize([next]).kcal.value, 240 + 160 * ratio);
+    if (kind === 'drink') assert.equal(summarize([next]).caffeine.value, 30 * ratio);
+    assert.equal(foodCountReply('再加' + question, [item]), null);
+  }
+});
+
+test('an uncounted apple gets a replacement estimate for the total, without assuming one apple', async () => {
+  const current = meal([{ ...rice, name: '苹果' }]);
+  const { facts, byId } = journalContext({ day, records: [], current, view: 'meal' });
+  const reply = await mockAI([]).ai.ask({ scope: 'meal', question: '两个苹果', facts, history: [] });
+  const preview = await resolveAction(reply, byId, async (kind, note) => {
+    assert.equal(note, '苹果（2 个）');
+    return { items: [{ kind, name: note, served: 350, nutrition: { kcal: 182 } }] };
+  });
+  assert.equal(preview.type, 'update');
+  assert.equal(preview.items[0].id, rice.id);
+  assert.equal(preview.items[0].served, 350);
 });
