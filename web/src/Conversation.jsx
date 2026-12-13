@@ -776,7 +776,7 @@ export function Conversation({
     {skill && config.questions && <SkillFacts data={context()} />}
 
     {welcome && <AskWelcome examples={examples} templates={templates} disabled={!ready || busy || saving}
-      ask={ask} fill={fillTemplate} isDay={view === 'day'} past={past} />}
+      ask={ask} fill={fillTemplate} rows={rows} isDay={view === 'day'} past={past} />}
 
     <ChatThread turns={turns} opened={opened.current} todayDay={todayDay} allRecords={allRecords}
       onOpenEntry={onOpenEntry} pending={pending} choices={choices} preview={preview} proposalTop={proposalTop}

@@ -1,21 +1,33 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { askOrigin, playPassage } from './askPassage.js';
 
 // The journal keeps underlying screens mounted, including their inputs and
 // photo drafts. The browser only needs to know whether an overlay is open.
 // Its history never contains meal data, photos, or chat text.
 export function useJournalNavigation(pages) {
   const current = pages.at(-1)?.key;
+  const inChat = pages.at(-1)?.type === 'ask';
   const active = useRef();
   const positions = useRef(new Map());
   const returning = useRef(false);
   const session = useRef(null);
-  const rememberPosition = useCallback(() => {
+  const rememberPosition = useCallback(type => {
     const element = document.activeElement;
     positions.current.set(active.current, {
+      origin: type === 'ask' ? askOrigin() : undefined,
       y: window.scrollY,
       button: element?.matches('button') ? element : null,
     });
   }, []);
+
+  useLayoutEffect(() => {
+    if (!inChat) return;
+    const theme = document.querySelector('meta[name="theme-color"]');
+    if (!theme) return;
+    const paper = theme.content;
+    theme.content = '#080b13';
+    return () => { theme.content = paper; };
+  }, [inChat]);
 
   useLayoutEffect(() => {
     const history = window.history;
@@ -54,6 +66,8 @@ export function useJournalNavigation(pages) {
       returning.current = true;
       history.back();
     }
+    const opening = inChat && !positions.current.has(current);
+    const origin = positions.current.get(active.current)?.origin;
     active.current = current;
     const saved = positions.current.get(current);
     for (const key of positions.current.keys()) {
@@ -64,7 +78,9 @@ export function useJournalNavigation(pages) {
     const target = saved?.button?.isConnected && !saved.button.disabled ? saved.button : heading;
     target?.focus({ preventScroll: true });
     window.scrollTo(0, saved?.y ?? 0);
-  }, [current, pages]);
+    if (opening) return playPassage(origin);
+    if (saved?.origin) return playPassage({ ...saved.origin, ...askOrigin() }, true);
+  }, [current, pages, inChat]);
 
   return rememberPosition;
 }

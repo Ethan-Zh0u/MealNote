@@ -119,7 +119,7 @@ function FormattedAnswer({ text, todayDay }) {
   </div>;
 }
 
-// A pending question keeps its key, handwriting and ink mark as it becomes a
+// A pending question keeps its key, handwriting and avatar as it becomes a
 // reply, an editable proposal and finally a saved entry. Past turns stay still.
 export function ChatTurn({ question, original, status, recent, anchor, children, actions }) {
   const { tr } = useI18n();

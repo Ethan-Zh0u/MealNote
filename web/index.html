@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f2ea">
+  <meta name="theme-color" content="#fbf6ed">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/journal-192.png">
   <link rel="apple-touch-icon" href="/journal-192.png">
   <title>FitTwin Food Journal</title>
   <style>
-    html, body { margin: 0; background: #f7f2ea; color: #241f1a; }
+    html, body { margin: 0; background: #fbf6ed; color: #241f1a; }
     .launch-splash {
       min-height: 100dvh;
       display: grid;
@@ -30,7 +30,6 @@
       height: 68px;
       border-radius: 18px;
       box-shadow: 0 8px 22px -10px rgba(166, 61, 34, .45);
-      animation: launch-breathe 1.8s ease-in-out infinite;
     }
     .launch-ring {
       position: absolute;
@@ -53,9 +52,8 @@
       letter-spacing: .02em;
     }
     @keyframes launch-spin { to { transform: rotate(360deg); } }
-    @keyframes launch-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
     @media (prefers-reduced-motion: reduce) {
-      .launch-ring, .launch-mark img { animation: none; }
+      .launch-ring { animation: none; }
     }
   </style>
 </head>

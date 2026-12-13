@@ -5,8 +5,8 @@
 .water-overview {
   display: grid; grid-template-columns: minmax(0,1fr) auto;
   align-items: center; gap: .1rem .2rem;
-  padding: .35rem .6rem .95rem;
-  border-bottom: 1px solid var(--rule-strong);
+  padding: .9rem;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--panel);
 }
 .water-bottle {
   grid-column: 2; grid-row: 1 / 3; display: block;
@@ -25,7 +25,7 @@
 .water-copy > .volume-missing { font-size: 1.4rem; letter-spacing: 0; padding-block: .4rem; }
 .water-copy button {
   display: inline-flex; align-items: center; gap: .18rem;
-  font-size: .93rem; color: var(--clay); background: transparent; padding: 0; border: none; text-align: start;
+  font-size: .9rem; color: var(--clay-deep); background: var(--clay-wash); padding: .35rem .55rem; border: none; border-radius: var(--control); margin: .45rem 0 .7rem; text-align: start;
 }
 .water-split {
   display: grid; grid-template-columns: minmax(0, 7.3em) minmax(0, 1fr); align-items: start; gap: .3rem .8rem;
@@ -38,14 +38,13 @@
 .water-heading h2, .fluid-log h2 { font-size: 1.08rem; }
 .water-receipt, .water-receipt span { display: flex; align-items: center; gap: .28rem; }
 .water-receipt span { color: var(--clay); font-size: .95rem; gap: .18rem; }
-.water-undo { margin-left: .4rem; padding-right: 0; }
+.water-undo { margin-left: .3rem; }
 .water-vessels {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden;
-  background: var(--rule); border: 1px solid var(--rule); border-radius: 1.05rem;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem;
 }
 .water-vessels button {
   display: flex; align-items: center; gap: clamp(.48rem, 2.2vw, .96rem); min-width: 0;
-  padding: .72rem .8rem; border: none; background: var(--sheet); color: var(--ink); text-align: start;
+  padding: .72rem .8rem; border: 1px solid var(--rule); border-radius: var(--panel); box-shadow: var(--lift); background: var(--sheet); color: var(--ink); text-align: start;
 }
 .water-vessels button:focus-visible { outline-offset: -3px; }
 .water-vessels button:active, .water-options button[aria-expanded=true] { background: var(--clay-wash); border-color: var(--clay); }
@@ -55,36 +54,39 @@
 .water-vessels small { font-size: .93rem; color: var(--ink-soft); }
 .water-custom, .water-options { display: flex; align-items: center; }
 .water-custom { margin-top: .54rem; border: 1px solid var(--rule); border-radius: .9rem; background: var(--sheet); }
-.water-options { gap: .5rem; margin: .42rem 0 0; }
+.water-options { gap: .6rem; margin-top: .6rem; }
+.water-options button { background: var(--tray); }
 .water-options button, .vessel-custom {
   border: 1px solid transparent; border-radius: .8rem;
   display: flex; align-items: center; justify-content: center; flex: 1; gap: .45rem;
-  color: var(--clay); background: transparent; font-size: .95rem; padding: .3rem .25rem;
+  color: var(--clay-deep); font-size: .95rem; padding: .3rem .25rem;
 }
-.vessel-custom { padding-inline: .9rem; justify-content: start; }
+.vessel-custom { background: transparent; padding-inline: .9rem; justify-content: start; }
 .vessel-custom strong { margin-left: auto; }
 .water-options button:active, .vessel-custom:active { background: var(--clay-wash); }
 .water-panel { background: var(--sheet); border-radius: 1.15rem; border: 1px solid var(--rule); padding: .95rem; scroll-margin-block: calc(4.4rem + env(safe-area-inset-top)) 1rem; }
 .water-quick .water-panel { margin-block: .55rem; }
 .water-panel .chips { column-gap: .3rem; }
 .water-panel .chips button:not(.primary):not(.secondary) { font-size: .91rem; padding-inline: .5rem; flex: 1; }
-.water-panel .chips button[aria-pressed=true] { background: var(--clay); border-color: var(--clay); }
 .fluid-log { padding-top: .5rem; }
 .fluid-log h2 { margin-bottom: .42rem; }
 .fluid-log button {
   width: 100%; display: grid; grid-template-columns: auto 1fr auto auto; gap: .63rem; align-items: center;
-  padding: .7rem 0; min-height: 3.25rem; text-align: start; color: var(--ink);
-  background: transparent; border: 0; border-bottom: 1px solid var(--rule);
+  padding: .7rem .8rem; min-height: 3.25rem; text-align: start; color: var(--ink);
+  background: var(--sheet); border: 1px solid var(--rule); border-top: 0;
 }
+.fluid-log button:first-of-type { border-top: 1px solid var(--rule); border-radius: var(--panel) var(--panel) 0 0; }
+.fluid-log button:last-of-type { border-bottom-left-radius: var(--panel); border-bottom-right-radius: var(--panel); }
 .fluid-log time { color: var(--ink-soft); font-size: .9rem; }
 .fluid-log button span { overflow-wrap: anywhere; }
 .fluid-log button strong { color: var(--ink); font-size: .98rem; font-weight: 400; }
 .fluid-log button svg { color: var(--ink-soft); }
 @media (max-width: 23rem) {
-  .water-overview { padding-inline: .25rem; }
+  .water-overview { padding-inline: .65rem; }
   .water-vessels button { padding-inline: .44rem; gap: .34rem; }
   .water-vessels strong { font-size: .96rem; }
-  .water-split { grid-template-columns: minmax(0, 6.8em) minmax(0, 1fr); column-gap: .4rem; font-size: .83rem; }
+  .water-split b { display: block; }
+  .water-split { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .4rem; font-size: .83rem; }
   .water-split span + span { padding-left: .4rem; }
   .water-copy button { font-size: .84rem; gap: .12rem; }
   .water-bottle { margin-right: 0; width: 4.85rem; }
@@ -96,11 +98,10 @@
   .fluid-log button:hover { background: var(--clay-wash); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bottle-level { transition: transform .53s cubic-bezier(.26,.76,.32,1); }
-  .water-surface.moving { animation: settle-water .76s cubic-bezier(.36,.12,.28,1); }
+  .bottle-level { transition: transform .38s var(--ease); }
+  .water-surface.moving { animation: settle-water .53s cubic-bezier(.36,.12,.28,1); }
   .water-ripple { animation: ripple-out .66s .08s ease-out; }
   .vessel-picked { animation: cup-level .35s cubic-bezier(.18,.6,.34,1); }
-  .water-vessels button { transition: background-color .18s ease; }
   .water-receipt { animation: enter-note .24s ease-out; }
 }
 @keyframes settle-water {

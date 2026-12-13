@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowUp, BookmarkPlus, Check, Droplet, History, Plus, RotateCcw, Soup, X } from 'lucide-react';
+import { ArrowUp, BookmarkPlus, Check, ChevronDown, Droplet, History, Plus, RotateCcw, Soup, X } from 'lucide-react';
 import { amountUnit, intake, summarize } from '../shared/nutrition.js';
 import { newestMealFirst } from '../shared/journal-date.js';
 import { applyPortion, drinkPreset } from '../shared/journal-context.js';
@@ -53,7 +53,7 @@ export function QuickEntry({ ask, open, capture, past, backToday, text, setText,
     </div>}
     <form className="quick-ask" data-filled={!!text.trim()} onSubmit={e => { e.preventDefault(); submit(); }}>
       <div className="row ask-heading">
-        <button type="button" className="ask-wordmark" onClick={() => input.current?.focus()}><AskMark /><span>Ask AI</span></button>
+        <button type="button" className="ask-wordmark" onClick={() => ask()}><AskMark /><span>Ask AI</span></button>
         <button type="button" className="quick-history" onClick={() => ask()}>
           <History size={16} />{tr('Chat history', '对话记录')}
         </button>
@@ -129,14 +129,15 @@ function repeatChoices(settings, records, lang) {
   return [...saved.slice(0, 3), ...choices, ...saved.slice(3).filter(row => !used.has(row.signature))].slice(0, 6);
 }
 
-export function QuickRepeat({ settings, records, save, undo }) {
+export function QuickRepeat({ settings, records, save, undo, children }) {
+  const [expanded, setExpanded] = useState(false);
   const { lang, tr } = useI18n();
   const choices = useMemo(() => repeatChoices(settings, records, lang), [settings, records, lang]);
   const [picked, setSelection] = useState(null);
   const selection = choices.find(c => c.key === picked?.key && c.signature === picked.signature);
   const [factor, setFactor] = useState(1);
   const { busy, setBusy, setStatus, receipt } = useLogReceipt(records, undo);
-  if (!choices.length) return null;
+  if (!choices.length) return <div className="row timeline-head">{children}</div>;
   function adjusted(multiplier) {
     if (multiplier === 1) return selection.items;
     const items = selection.items.map(item => {
@@ -158,29 +159,37 @@ export function QuickRepeat({ settings, records, save, undo }) {
     } catch (issue) { setStatus(issue.message); }
     finally { setBusy(false); }
   }
-  return <section className="quick-repeat">
-    <h2>{tr('Usuals & recent meals', '常用与最近')}</h2>
-    <div className="repeat-list">
-      {choices.map(choice => <button key={choice.key} disabled={busy} aria-pressed={selection?.key === choice.key}
-        onClick={() => { setSelection(selection?.key === choice.key ? null : choice); setFactor(1); setStatus(''); }}>
-        <Plus size={16} /> <span>{choice.title}
-          {choice.items.length === 1 && choices.some(c => c !== choice && c.title === choice.title) &&
-            ' · ' + portionText(choice.items[0], lang)}</span>
-      </button>)}
+  return <>
+    <div className="row timeline-head">
+      {children}
+      <button className="text repeat-toggle" type="button" disabled={busy} aria-expanded={expanded}
+        onClick={() => { setExpanded(!expanded); setSelection(null); }}>
+        <History size={15} />{tr('Usuals & recent', '常用与最近')}<ChevronDown size={14} />
+      </button>
     </div>
-    {selection && items && <div className="repeat-review stack">
-      <div className="row"><strong>{selection.title}</strong>
-        <button className="icon" aria-label={tr('Cancel', '取消')} disabled={busy} onClick={() => setSelection(null)}><X size={18} /></button>
+    {expanded && <div className="quick-repeat">
+      <div className="repeat-list">
+        {choices.map(choice => <button key={choice.key} disabled={busy} aria-pressed={selection?.key === choice.key}
+          onClick={() => { setSelection(selection?.key === choice.key ? null : choice); setFactor(1); setStatus(''); }}>
+          <Plus size={16} /> <span>{choice.title}
+            {choice.items.length === 1 && choices.some(c => c !== choice && c.title === choice.title) &&
+              ' · ' + portionText(choice.items[0], lang)}</span>
+        </button>)}
       </div>
-      {items.map(item => <div key={item.id} className="row"><span>{item.name}</span><span>{portionText(item)}</span></div>)}
-      <div className="segments">
-        {[0.5, 1, 1.5, 2].map(n => <button key={n} disabled={busy || !adjusted(n)} onClick={() => setFactor(n)} aria-pressed={factor === n}>{n}×</button>)}
-      </div>
-      <Meta>{total.kcal.known ? number(total.kcal.value) + ' ' + nutrientUnit('kcal', lang) : tr('Calories unknown', '热量未知')}
-        {total.protein.known > 0 && tr(' · Protein ', ' · 蛋白质 ') + number(total.protein.value) + ' g'}
-        {items.some(i => i.estimateTier === 'category_estimate') && tr(' · Category estimate', ' · 含同类估算')}</Meta>
-      <button className="primary" disabled={busy} onClick={confirm}><Check size={17} />{tr('Log this intake', '记录本次摄入')}</button>
+      {selection && items && <div className="repeat-review stack">
+        <div className="row"><strong>{selection.title}</strong>
+          <button className="icon" aria-label={tr('Cancel', '取消')} disabled={busy} onClick={() => setSelection(null)}><X size={18} /></button>
+        </div>
+        {items.map(item => <div key={item.id} className="row"><span>{item.name}</span><span>{portionText(item)}</span></div>)}
+        <div className="segments">
+          {[0.5, 1, 1.5, 2].map(n => <button key={n} disabled={busy || !adjusted(n)} onClick={() => setFactor(n)} aria-pressed={factor === n}>{n}×</button>)}
+        </div>
+        <Meta>{total.kcal.known ? number(total.kcal.value) + ' ' + nutrientUnit('kcal', lang) : tr('Calories unknown', '热量未知')}
+          {total.protein.known > 0 && tr(' · Protein ', ' · 蛋白质 ') + number(total.protein.value) + ' g'}
+          {items.some(i => i.estimateTier === 'category_estimate') && tr(' · Category estimate', ' · 含同类估算')}</Meta>
+        <button className="primary" disabled={busy} onClick={confirm}><Check size={17} />{tr('Log this intake', '记录本次摄入')}</button>
+      </div>}
     </div>}
     {receipt}
-  </section>;
+  </>;
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { AskMark } from './AskMark.jsx';
 import { localDay } from './local.js';
 import { periodName } from '../shared/journal-date.js';
@@ -40,40 +40,17 @@ export function SupplementAmounts({ item, keys }) {
   return details.length > 0 && <Meta>{details.join(' · ')}</Meta>;
 }
 
-const calm = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-/* Readings settle on the new value in about a quarter of a second. */
-export function useCalibrated(value, duration = 250) {
-  const [shown, setShown] = useState(value);
-  const origin = useRef(value);
-  useEffect(() => {
-    const from = origin.current;
-    if (value == null || from == null || value === from || calm()) { origin.current = value; setShown(value); return; }
-    const start = performance.now();
-    let frame = 0;
-    const step = now => {
-      const progress = Math.max(0, Math.min(1, (now - start) / duration));
-      const current = progress < 1 ? from + (value - from) * (1 - Math.pow(1 - progress, 3)) : value;
-      origin.current = current;
-      setShown(current);
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [value, duration]);
-  return calm() ? value : shown;
-}
-
 /* One zero-based scale for the original estimate, the whole serving and the amount eaten. */
 export function PortionRuler({ served, original, consumed, unit }) {
   const { tr } = useI18n();
   const top = Math.max(served ?? 0, original ?? 0, consumed ?? 0);
   if (!(top > 0)) return null;
-  const at = value => `${Math.min(100, Math.max(0, value / top * 100))}%`;
+  const fraction = value => Math.min(1, Math.max(0, value / top));
+  const at = value => `${fraction(value) * 100}%`;
   const eaten = unit === 'mL' ? tr('Drank', '喝了') : tr('Ate', '吃了');
   return <div className="portion">
     <div className="portion-scale" aria-hidden="true">
-      {consumed != null && <i className="portion-eaten" style={{ width: at(consumed) }} />}
+      {consumed != null && <i className="portion-eaten" style={{ transform: `scaleX(${fraction(consumed)})` }} />}
       {served != null && <i className="portion-served" style={{ left: at(served) }} />}
       {original != null && <i className="portion-original" style={{ left: at(original) }} />}
     </div>

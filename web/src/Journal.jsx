@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Camera, ChevronRight, Droplet, Image, PencilLine, ScanLine, Settings, Sparkles, Trash2 } from 'lucide-react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarDays, Camera, ChevronDown, ChevronRight, Droplet, Image, PencilLine, ScanLine, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { api, notificationSubscription } from './api.js';
 import { nutrientUnit, useI18n } from './i18n.js';
 import { draftsFor, editJournal, entryTime, getLocal, localDay, recordPhotos, recordsFor, replaceDraft, sameRecordVersion } from './local.js';
@@ -22,7 +22,8 @@ import { builtInSkills, DrinkLibrary, DrinkShortcuts, DrinkSources, PendingDrink
 import { WaterLog, WaterEdit } from './WaterLog.jsx';
 import { useJournalNavigation } from './useJournalNavigation.js';
 import { JournalSettings } from './JournalSettings.jsx';
-import { AskEntry, Disclosure, Meta, number, portionText, time, Top, useCalibrated } from './ui.jsx';
+import { AskPassage } from './AskMark.jsx';
+import { AskEntry, Disclosure, Meta, number, portionText, time, Top } from './ui.jsx';
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
@@ -59,9 +60,8 @@ function useLocalToday() {
   return today;
 }
 
-function Week({ day, entries, select }) {
+const Week = memo(function Week({ day, today, entries, select }) {
   const { lang, tr } = useI18n();
-  const today = localDay();
   const start = new Date(today + 'T12:00:00');
   start.setDate(start.getDate() - 6);
   if (day < localDay(start)) {
@@ -77,17 +77,21 @@ function Week({ day, entries, select }) {
       const logged = entries.some(record => record.day === key && !record.pending);
       return <button key={key} data-date={key}
         aria-pressed={day === key} aria-current={key === today ? 'date' : undefined} disabled={key > today} onClick={() => select(key)}>
-        <span>{weekdays[date.getDay()]}</span><strong>{date.getDate()}</strong>
+        <span>{weekdays[date.getDay()]}</span><strong>{date.getDate()}
+          {day === key && <svg className="date-ring" viewBox="0 0 46 38" aria-hidden="true">
+            <path d="M35 5C16 -1 0 12 4 25C9 42 44 36 43 18C42 7 30 4 21 6" />
+          </svg>}
+        </strong>
         <span className={'record-mark' + (logged ? ' filled' : '')} />
         <span className="sr-only">{date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { month:'long', year:'numeric' })}
           {logged && tr(' · Entries logged', ' · 有记录')}</span>
       </button>;
     })}
   </div>;
-}
+});
 
 function DayValue({ value, unit, label, open }) {
-  const shown = useCalibrated(value.known ? value.value : null);
+  const shown = value.known ? value.value : null;
   return <button className="day-value" onClick={open}>
     <span>{label}</span>
     <span className="value-line"><strong>{number(shown)}{value.known > 0 && value.known < value.total && '*'}</strong>
@@ -95,16 +99,18 @@ function DayValue({ value, unit, label, open }) {
   </button>;
 }
 
-function Daily({ day, rows, showNutrition, openWater, goal, weight }) {
+const Daily = memo(function Daily({ isToday, rows, push, goal, weight }) {
+  const showNutrition = () => push({ type: 'nutrition' });
+  const openWater = () => push({ type: 'water' });
   const { lang, tr } = useI18n();
   const summary = summarize(rows);
   const suggestion = dailyAdvice(summary, weight, goal, lang, { specificOnly: true })[0];
   const hasPartial = ['kcal', 'protein', 'fluid'].some(key => summary[key].known > 0 && summary[key].known < summary[key].total);
   return <section className="day-summary">
-    <button className="row nutrition-title" onClick={showNutrition}>
-      <h2>{day === localDay() ? tr('Today so far', '今日摄入') : tr('Daily totals', '当日摄入')}</h2>
-      <span>{tr('Nutrition', '营养详情')} <ChevronRight size={16} /></span>
-    </button>
+    <div className="row summary-head">
+      <h2>{isToday ? tr('Today so far', '今日摄入') : tr('Daily totals', '当日摄入')}</h2>
+      <button className="text nutrition-title" onClick={showNutrition}>{tr('Nutrition', '营养详情')}<ChevronRight size={15} /></button>
+    </div>
     <div className="day-values">
       <DayValue value={summary.kcal} label={tr('Calories', '热量')} unit={nutrientUnit('kcal', lang)} open={showNutrition} />
       <DayValue value={summary.protein} label={tr('Protein', '蛋白质')} unit="g" open={showNutrition} />
@@ -119,7 +125,27 @@ function Daily({ day, rows, showNutrition, openWater, goal, weight }) {
       <Sparkles size={17} /><span>{suggestion}</span><ChevronRight size={16} />
     </button>}
   </section>;
-}
+});
+
+const TimelineList = memo(function TimelineList({ rows, showRecord }) {
+  const { lang, tr } = useI18n();
+  return <div className="timeline-list">
+    {!rows.length && <div className="empty"><p>{tr('Tell Ask AI what you had, or take a photo.', '告诉 Ask AI 吃了什么，或拍下这顿饭。')}</p></div>}
+    {rows.map(record => {
+      const photo = recordPhotos(record)[0]?.data;
+      const total = summarize([record]);
+      const items = recordItems(record);
+      const summary = record.kind === 'water' ? null : items.length > 1
+        ? tr(items.length + ' items', items.length + ' 项') : portionText(items[0]);
+      return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
+        <span className="entry-mark">{photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <LogIcon icon={record.kind === 'drink' ? 'drinks' : record.kind === 'supplement' ? 'supplements' : record.kind === 'water' ? 'water' : 'food'} />}</span>
+        <span className="entry-text"><span>{record.name}</span><small>{summary && summary + ' · '}<time>{time(record)}</time></small></span>
+        <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.known ? number(total.kcal.value) + (total.kcal.known < total.kcal.total ? '*' : '') : '—'} ${nutrientUnit('kcal', lang)}`}</span>
+        <ChevronRight size={16} />
+      </button>;
+    })}
+  </div>;
+});
 
 function Caffeine({ rows, day, close, ask, open, localOnly }) {
   const { tr } = useI18n();
@@ -241,7 +267,7 @@ export function Journal({ account, signOut, offline }) {
   }, []);
   const lastSyncedAt = useRef(0);
   const push = useCallback(page => {
-    rememberPosition();
+    rememberPosition(page.type);
     setNotice('');
     if (page.type === 'settings' && !offline) api('/config').then(setConfig).catch(() => {});
     const next = { ...page, key: crypto.randomUUID() };
@@ -298,7 +324,9 @@ export function Journal({ account, signOut, offline }) {
       if (syncing.current === controller) syncing.current = null;
     }
   }, [account, normalizeEntries, offline]);
-  const rows = records.filter(record => record.day === day).sort(newestMealFirst);
+  const rows = useMemo(() => records.filter(record => record.day === day).sort(newestMealFirst), [records, day]);
+  const confirmed = useMemo(() => rows.filter(record => !record.pending), [rows]);
+  const dateTitle = useMemo(() => dayLabel(day, lang), [day, lang]);
   const signedConfig = offline ? {} : config ?? { loading: true };
   const localOnly = !signedConfig.questions && !signedConfig.loading;
   const skills = [...builtInSkills, ...(settings.skills ?? [])];
@@ -479,7 +507,7 @@ export function Journal({ account, signOut, offline }) {
   async function undoLog(row) {
     if (!await forget(row, false)) throw new Error(tr('Couldn’t undo this entry. Check the journal.', '撤销失败，请核对日记。'));
   }
-  function selectDate(value) { if (journalDate(value)) { setDay(value); setNotice(''); } }
+  const selectDate = useCallback(value => { if (journalDate(value)) { setDay(value); setNotice(''); } }, []);
   function editor(path, kind, extras = {}) {
     push({ type: 'editor', entry: { path, kind, id: crypto.randomUUID(), day, ...extras } });
   }
@@ -496,9 +524,9 @@ export function Journal({ account, signOut, offline }) {
   function openSupplement(kind, preferredId) {
     push({ type: 'sports', kind, savedRecipeId: preferredId });
   }
-  function showRecord(record) {
+  const showRecord = useCallback(record => {
     push({ type: record.pending ? 'pending' : record.kind === 'water' ? 'water-edit' : 'details', id: record.id });
-  }
+  }, [push]);
   async function schedule(record, subscriptionPromise) {
     const subscription = await (subscriptionPromise ?? notificationSubscription(signedConfig.pushKey));
     const result = await api(`/reminders/${record.id}`, { method: 'PUT', body: { date: record.day, subscription } });
@@ -580,60 +608,54 @@ export function Journal({ account, signOut, offline }) {
   }
 
   const isPastDay = day !== today;
-  const pendingDrinks = records.filter(row => row.pending && (row.day === day || !isPastDay && row.day < day))
-    .sort((a,b) => b.created - a.created);
+  const pendingDrinks = useMemo(() => records.filter(row => row.pending && (row.day === day || !isPastDay && row.day < day))
+    .sort((a,b) => b.created - a.created), [records, day, isPastDay]);
 
   return <main className="journal" aria-busy={!localReady}>
+    <AskPassage />
     <div className="journal-home" hidden={pages.length > 0}>
-      <header>
-        <div className="row brand">
-          <h1 tabIndex={-1}><strong>FitTwin</strong><span>{tr('Food Journal', '饮食日志')}</span></h1>
-          <div className="row brand-actions">
-            <label className="date-chip"><CalendarDays size={16} /><span>{dayLabel(day, lang, true)}</span>
-              <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></label>
-            <button className="text" type="button" onClick={toggleLang} aria-label={tr('中文 · Switch to Chinese', 'EN · 切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
-            <button className="icon" type="button" aria-label={tr('Settings', '设置')} onClick={() => push({ type:'settings' })}><Settings size={20} strokeWidth={1.6} /></button>
-          </div>
+      <div className="row brand">
+        <h1 tabIndex={-1}><strong>FitTwin</strong><span>{tr('Food Journal', '饮食日志')}</span></h1>
+        <div className="row brand-actions">
+          <button className="text" type="button" onClick={toggleLang} aria-label={tr('中文 · Switch to Chinese', 'EN · 切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
+          <button className="icon" type="button" aria-label={tr('Settings', '设置')} onClick={() => push({ type:'settings' })}><Settings size={20} strokeWidth={1.6} /></button>
         </div>
-        <Week day={day} entries={records} select={selectDate} />
-        {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
-        {!offline && syncState === 'error' && <div className="row sync-status" role="status">
-          <Meta>{tr('Cloud sync is incomplete.', '云端同步未完成。')}</Meta>
-          <button className="text" type="button" onClick={runSync}>{tr('Retry sync', '重新同步')}</button>
-        </div>}
-      </header>
-      <QuickEntry ask={question => askFrom('day', { question })} localOnly={localOnly}
-        text={homeDraft?.text ?? ''} setText={text => rememberAsk(homeKey, { ...homeDraft, text })}
-        pendingReview={homeDraft?.preview?.items?.map(item => item.name).join(lang === 'zh' ? '、' : ', ')}
-        open={openHomeEntry} capture={() => editor('capture', 'both')}
-        past={isPastDay ? dayLabel(day, lang) : null} backToday={() => selectDate(localDay())} />
+      </div>
+      <div className="journal-tools">
+        <header>
+          <div className="journal-date">
+            <label className="date-chip"><CalendarDays size={18} /><span>{dateTitle}</span><ChevronDown size={15} />
+              <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={today} onChange={e => selectDate(e.target.value)} />
+            </label>
+            <img src={plate} alt="" />
+          </div>
+          <Week day={day} today={today} entries={records} select={selectDate} />
+          {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
+          {!offline && syncState === 'error' && <div className="row sync-status" role="status">
+            <Meta>{tr('Cloud sync is incomplete.', '云端同步未完成。')}</Meta>
+            <button className="text" type="button" onClick={runSync}>{tr('Retry sync', '重新同步')}</button>
+          </div>}
+        </header>
+        <QuickEntry ask={question => askFrom('day', { question })} localOnly={localOnly}
+          text={homeDraft?.text ?? ''} setText={text => rememberAsk(homeKey, { ...homeDraft, text })}
+          pendingReview={homeDraft?.preview?.items?.map(item => item.name).join(lang === 'zh' ? '、' : ', ')}
+          open={openHomeEntry} capture={() => editor('capture', 'both')}
+          past={isPastDay ? dateTitle : null} backToday={() => selectDate(localDay())} />
+      </div>
       <div className="day-view" key={day}>
         {notice && <p role="status" className="feedback">{notice}</p>}
         <PendingList entries={pendingDrinks} day={day} open={showRecord} />
         <DraftList drafts={drafts} resume={entry => {
           selectDate(entry.day); editor(entry.path, entry.kind, entry);
         }} discard={entry => changeDraft(null, entry).catch(() => setNotice(tr('Could not delete draft.', '草稿未删除。')))} />
-        <QuickRepeat settings={settings} records={records} save={items => logItems(items, day)} undo={undoLog} />
-        <Daily day={day} rows={rows.filter(record => !record.pending)}
-          showNutrition={() => push({ type: 'nutrition' })} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
+        <Daily rows={confirmed} isToday={!isPastDay} push={push} goal={settings.waterGoal} weight={settings.weight} />
         <section className="timeline">
-          <div className="row timeline-head"><h2>{day === localDay() ? tr("Today's entries", '今天的记录') : tr('Entries', '当天记录')}</h2><small>{tr(`${rows.filter(record => !record.pending).length}`, `${rows.filter(record => !record.pending).length} 笔`)}</small></div>
-          <div className="timeline-list">
-            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Tell Ask AI what you had, or take a photo.', '告诉 Ask AI 吃了什么，或拍下这顿饭。')}</p></div>}
-            {rows.filter(record => !record.pending).map(record => {
-              const photo = recordPhotos(record)[0]?.data;
-              const total = summarize([record]);
-              const items = recordItems(record);
-              const summary = record.kind === 'water' ? null : items.length > 1
-                ? tr(items.length + ' items', items.length + ' 项') : portionText(items[0]);
-              return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
-                <span className="entry-mark">{photo ? <img src={photo} alt="" /> : <LogIcon icon={record.kind === 'drink' ? 'drinks' : record.kind === 'supplement' ? 'supplements' : record.kind === 'water' ? 'water' : 'food'} />}</span>
-                <span className="entry-text"><span>{record.name}</span><small>{summary && summary + ' · '}<time>{time(record)}</time></small></span>
-                <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.known ? number(total.kcal.value) + (total.kcal.known < total.kcal.total ? '*' : '') : '—'} ${nutrientUnit('kcal', lang)}`}</span>
-                <ChevronRight size={16} />
-              </button>;
-            })}
-          </div>
+          <QuickRepeat settings={settings} records={records} save={items => logItems(items, day)} undo={undoLog}>
+            <h2>{isPastDay ? tr('Entries', '当天记录') : tr("Today's entries", '今天的记录')}
+              <small>{confirmed.length}{tr('', ' 笔')}</small>
+            </h2>
+          </QuickRepeat>
+          <TimelineList rows={confirmed} showRecord={showRecord} />
         </section>
       </div>
     </div>
@@ -750,11 +772,11 @@ export function Journal({ account, signOut, offline }) {
             else push({ type: 'nutrition' });
           } : undefined} />;
       } else if (page.type === 'nutrition') {
-        screen = <DailyOverview day={day} rows={rows.filter(row => !row.pending)} settings={settings} close={close} localOnly={localOnly}
+        screen = <DailyOverview day={day} rows={confirmed} settings={settings} close={close} localOnly={localOnly}
           ask={() => pages.at(-2)?.view === 'day' ? close() : askFrom('day')}
           onCaffeine={() => push({ type: 'caffeine' })} onWater={() => openHomeEntry('water')} />;
       } else if (page.type === 'caffeine') {
-        screen = <Caffeine rows={rows.filter(row => !row.pending)} day={day} close={close} open={showRecord} localOnly={localOnly}
+        screen = <Caffeine rows={confirmed} day={day} close={close} open={showRecord} localOnly={localOnly}
           ask={() => askFrom('drink', { topic:'caffeine', template:tr('Given my caffeine intake, what could I drink next?', '按我这一天的咖啡因摄入，下一杯喝什么好？') })} />;
       } else if (page.type === 'water') {
         screen = <WaterLog day={day} records={rows} settings={settings} config={signedConfig} back={close} onAdd={water}

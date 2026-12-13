@@ -75,10 +75,33 @@ test('completing an unidentified drink in chat keeps the requested date and supp
   assert.deepEqual((await recordsFor(account)).map(row=>[row.id,row.items[0].consumed]),[[first.id,210]]);
 });
 
-test('Ask AI focuses the field, a receipt can answer a follow-up and a day query counts every saved meal',async t=>{
-  const {account,calls}=await journal(t,{answer:'unexpected external request'});
+test('Ask AI opens the conversation with the unsent home draft and returns it without logging', async t => {
+  const {account,calls} = await journal(t,{});
+  await type(homeField(),'先写一半');
   await click('Ask AI');
-  assert.ok(document.activeElement===homeField());
+  assert.equal(composer().value,'先写一半');
+  assert.equal(homeField().closest('.journal-home').hidden,true);
+  await type(composer(),'晚餐吃了面');
+  await click('关闭');
+  assert.equal(homeField().value,'晚餐吃了面');
+  assert.equal(calls.length,0);
+  assert.equal((await recordsFor(account)).length,0);
+});
+
+test('the welcome orbit groups confirmed meals by local quarter-hour and distinguishes water', async t => {
+  const row = (clock, kind, pending = false) => ({
+    id:clock, kind, pending, created:new Date('2026-12-12T' + clock).getTime(),
+  });
+  await conversation(t, () => assert.fail('opening Ask AI must not send a request'), {
+    rows:[row('08:02', 'food'), row('08:13', 'food'), row('12:00', 'water'), row('13:30', 'drink', true)],
+  });
+  await until(() => host.querySelector('.meal-orbit'));
+  assert.equal(host.querySelectorAll('.meal-orbit i').length, 2);
+  assert.equal(host.querySelector('.meal-orbit .cool').style.top, '100%');
+});
+
+test('a receipt can answer a follow-up and a day query counts every saved meal',async t=>{
+  const {account,calls}=await journal(t,{answer:'unexpected external request'});
   await type(homeField(),'一个水煮蛋');
   await press(homeField());
   await until(()=>button('保存到日志'));
@@ -206,6 +229,7 @@ test('the diary and recent meals order backfilled periods by mealtime and timed 
   await until(()=>host.querySelectorAll('.entry').length===5);
   const names=list=>[...host.querySelectorAll(list)].map(el=>el.textContent.match(/苹果|鸡蛋|桃子|香蕉|牛肉/)?.[0]);
   assert.deepEqual(names('.entry'),['牛肉','苹果','桃子','鸡蛋','香蕉']);
+  await click('常用与最近');
   assert.deepEqual(names('.repeat-list button'),['牛肉','苹果','桃子']);
   const stored=await recordsFor(account);
   for(const row of rows) assert.equal(stored.find(r=>r.id===row.id).created,row.created);
@@ -218,7 +242,10 @@ test('repeat entry shows a review first, then creates a separate record with its
     { id: 'r', kind: 'powder', grams: 30, name: '可可蛋白粉', values: { kcal: 120, protein: 24 } },
   ] });
   await mount(t, Journal, { account, offline: true });
-  await until(() => host.querySelector('.quick-repeat'));
+  await until(() => button('常用与最近'));
+  assert.equal(host.querySelector('.quick-repeat'), null);
+  await click('常用与最近');
+  assert.equal(button('常用与最近').getAttribute('aria-expanded'), 'true');
   assert.doesNotMatch(host.querySelector('.quick-repeat').textContent, /未完成/);
   await act(async () => host.querySelector('.quick-repeat button').click());
   assert.equal((await recordsFor(account)).length, 0);
@@ -243,6 +270,7 @@ test('recent meals keep shake water and weighed powder together, even when repea
   await saveRecord({account,id:'glass',name:'单独白水',kind:'water',items:items.slice(1),day:localDay(),created:Date.now()});
   await mount(t,Journal,{account,offline:true});
   await until(()=>host.querySelector('.journal[aria-busy=false]'));
+  await click('常用与最近');
   assert.match(host.querySelector('.repeat-list')?.textContent??'',/抹茶蛋白粉/);
   assert.doesNotMatch(host.querySelector('.repeat-list').textContent,/单独白水/);
   await act(async()=>host.querySelector('.repeat-list button').click());
@@ -264,13 +292,15 @@ test('a repeat selected before changing days cannot be confirmed on the newly se
   await saveRecord({account,id:'egg',name:'鸡蛋',kind:'food',day:localDay(),created:Date.now(),
     items:[{id:'egg-item',name:'鸡蛋',kind:'food',served:50,consumed:50,nutrition:{kcal:72}}]});
   await mount(t,Journal,{account,offline:true});
-  await until(()=>host.querySelector('.repeat-list'));
+  await until(()=>button('常用与最近'));
+  await click('常用与最近');
   await act(async()=>host.querySelector('.repeat-list button').click());
   assert.ok(button('记录本次摄入'));
   const yesterday=new Date();
   yesterday.setDate(yesterday.getDate()-1);
   await type(host.querySelector('input[type=date]'),localDay(yesterday));
   assert.equal(host.querySelector('.repeat-review'),null);
+  assert.equal(button('常用与最近').getAttribute('aria-expanded'),'false');
   assert.equal((await recordsFor(account)).length,1);
 });
 
@@ -416,7 +446,8 @@ test('many saved shortcuts do not hide recent meals, even with duplicate names',
   await saveRecord({ id:'egg', account, created:Date.now(), name:'鸡蛋', kind:'food', day:localDay(),
     items: [{ id:'egg-item',name:'鸡蛋', kind:'food', consumed:50, served:50, nutrition:{kcal:72} }] });
   await mount(t, Journal, { account, offline: true });
-  await until(() => host.querySelector('.repeat-list'));
+  await until(() => button('常用与最近'));
+  await click('常用与最近');
   assert.match(host.querySelector('.repeat-list').textContent, /鸡蛋/);
   await click('鸡蛋');
   await click('0.5×');
@@ -627,12 +658,14 @@ test('the pending, preview and saved reply share a single mark and do not replay
   const origin = host.querySelector('.chat-turn .ask-mark');
   const question = host.querySelector('.user-message');
   assert.equal(origin.dataset.state,'thinking');
+  assert.ok(origin.querySelector('.ask-orbit'));
   await act(async()=>resolve(mixedLunch));
   assert.equal(host.querySelector('.proposal .ask-mark'),origin);
   assert.equal(origin.dataset.state,'preview');
   await click('保存到日志');
   assert.equal(host.querySelector('.saved-reply .ask-mark'),origin);
   assert.equal(origin.dataset.state,'saved');
+  assert.ok(origin.querySelector('.saved-check'));
   assert.equal(host.querySelector('.user-message'),question);
 });
 

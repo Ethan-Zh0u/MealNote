@@ -8,6 +8,7 @@ import { clearReview } from './reviewRecovery.js';
 import plate from './assets/plate.png';
 import './style.css';
 import './water.css';
+import './ask.css';
 
 const values = form => ({ username: form.get('username'), password: form.get('password'), invite: form.get('invite') });
 const authChannel = 'BroadcastChannel' in window ? new BroadcastChannel('fittwin-journal-auth') : null;

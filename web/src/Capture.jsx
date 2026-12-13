@@ -6,110 +6,23 @@ import { jpeg } from './local.js';
 import grip from './assets/grip.png';
 import plate from './assets/plate.png';
 
-const GUIDE_CYCLE_MS = 3000;
-const GUIDE_TARGET = { x: 136, y: 206 };
-const GUIDE_ORBIT_R = 136;
-const GUIDE_ARC_R = 183;
-const GUIDE_ARC_START = -0.03;
-const GUIDE_MAX_THETA = Math.PI / 4;
-
-const easeInOutCubic = t => {
-  const x = Math.min(Math.max(t, 0), 1);
-  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-};
-const smoothStep = t => {
-  const x = Math.min(Math.max(t, 0), 1);
-  return x * x * (3 - 2 * x);
-};
-const orbitPoint = (angle, radius) => ({
-  x: GUIDE_TARGET.x + radius * Math.sin(angle),
-  y: GUIDE_TARGET.y - radius * Math.cos(angle),
-});
-
-function guideState(u, reduceMotion) {
-  if (reduceMotion) {
-    return { theta: GUIDE_MAX_THETA, actorOpacity: 1, ghostOpacity: 1, arcProgress: 1, arcGuideOpacity: 0.32 };
-  }
-  if (u < 0.17) {
-    return { theta: 0, actorOpacity: 1, ghostOpacity: 0, arcProgress: 0, arcGuideOpacity: 0.28 };
-  }
-  if (u < 0.56) {
-    const t = (u - 0.17) / 0.39;
-    const eased = easeInOutCubic(t);
-    return { theta: GUIDE_MAX_THETA * eased, actorOpacity: 1, ghostOpacity: smoothStep(t / 0.24), arcProgress: eased, arcGuideOpacity: 0.28 };
-  }
-  if (u < 0.82) {
-    return { theta: GUIDE_MAX_THETA, actorOpacity: 1, ghostOpacity: 1, arcProgress: 1, arcGuideOpacity: 0.28 };
-  }
-  if (u < 0.915) {
-    const fadeOut = 1 - smoothStep((u - 0.82) / 0.095);
-    return { theta: GUIDE_MAX_THETA, actorOpacity: fadeOut, ghostOpacity: fadeOut, arcProgress: 1, arcGuideOpacity: 0.28 * fadeOut };
-  }
-  const fadeIn = smoothStep((u - 0.915) / 0.085);
-  return { theta: 0, actorOpacity: fadeIn, ghostOpacity: 0, arcProgress: 0, arcGuideOpacity: 0.28 * fadeIn };
-}
-
-function arcPath(toAngle) {
-  const s = orbitPoint(GUIDE_ARC_START, GUIDE_ARC_R);
-  const e = orbitPoint(toAngle, GUIDE_ARC_R);
-  return `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} A ${GUIDE_ARC_R} ${GUIDE_ARC_R} 0 0 1 ${e.x.toFixed(1)} ${e.y.toFixed(1)}`;
-}
-
+// The phone and its sight line pivot together around the fixed plate.
+// The lens starts at (136,70), 136 units above the pivot.
 function AngleGuide() {
-  const [progress, setProgress] = useState(0);
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-  );
-
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (!mq) return undefined;
-    const onChange = e => setReduced(e.matches);
-    mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    if (reduced) return undefined;
-    let frame = 0;
-    const start = performance.now();
-    const tick = now => {
-      setProgress(((now - start) % GUIDE_CYCLE_MS) / GUIDE_CYCLE_MS);
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [reduced]);
-
-  const s = guideState(progress, reduced);
-  const lens = orbitPoint(s.theta, GUIDE_ORBIT_R);
-  const startLens = orbitPoint(0, GUIDE_ORBIT_R);
-  const activeArcAngle = GUIDE_ARC_START + (GUIDE_MAX_THETA - GUIDE_ARC_START) * s.arcProgress;
-  const tip = orbitPoint(activeArcAngle, GUIDE_ARC_R);
-  const deg = s.theta * (180 / Math.PI);
-  const tipDeg = activeArcAngle * (180 / Math.PI);
-
   return <svg className="angle-guide" viewBox="0 0 384 280" aria-hidden="true">
-    <line x1={lens.x} y1={lens.y} x2={GUIDE_TARGET.x} y2={GUIDE_TARGET.y}
-      stroke="rgba(255,255,255,0.68)" strokeWidth="1.2" strokeDasharray="3 4" opacity={s.actorOpacity} />
+    <g className="guide-pivot">
+      <line x1="136" y1="70" x2="136" y2="206" stroke="white" strokeOpacity=".68" strokeWidth="1.2" strokeDasharray="3 4" />
+    </g>
     <image href={plate} x="16" y="168" width="240" height="80" />
-    {s.ghostOpacity > 0.01 && <g transform={`translate(${startLens.x} ${startLens.y})`} opacity={s.ghostOpacity * 0.58}>
-      <path d="M 29 -20 L -6 -20 Q -9 -20 -11 -18 L -19 -11 Q -23 -6 -17 -6 L 29 -6"
-        fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
-    </g>}
-    <path d={arcPath(GUIDE_MAX_THETA)} fill="none" stroke="#fff" strokeWidth="2"
-      strokeLinecap="round" strokeDasharray="4 6" opacity={s.arcGuideOpacity} />
-    {s.arcProgress > 0.02 && <>
-      <path d={arcPath(activeArcAngle)} fill="none" stroke="#fff" strokeWidth="2.2"
-        strokeLinecap="round" strokeDasharray="4 6" opacity={s.actorOpacity} />
-      <g transform={`translate(${tip.x} ${tip.y}) rotate(${tipDeg})`} opacity={s.actorOpacity}>
-        <path d="M -9 -4.9 L 0 0 L -9 4.9" fill="none" stroke="#fff" strokeWidth="2.2"
-          strokeLinecap="round" strokeLinejoin="round" />
-      </g>
-    </>}
-    {s.actorOpacity > 0.01 && <g transform={`translate(${lens.x} ${lens.y}) rotate(${deg})`} opacity={s.actorOpacity}>
-      <image href={grip} x="-22.95" y="-62.22" width="306" height="102" />
-    </g>}
+    <g fill="none" stroke="white" strokeLinecap="round">
+      <path className="guide-start" transform="translate(136 70)" strokeWidth="1.6"
+        d="M29 -20 H-6 Q-9 -20 -11 -18 L-19 -11 Q-23 -6 -17 -6 H29" />
+      <path d="M136 23 A183 183 0 0 1 265.4 76.6" strokeWidth="2" strokeDasharray="4 6" opacity=".58" />
+      <path className="guide-pivot guide-arrow" d="M127 18 L136 23 L127 28" strokeWidth="2.2" strokeLinejoin="round" />
+    </g>
+    <g className="guide-pivot">
+      <image href={grip} x="113.05" y="7.78" width="306" height="102" />
+    </g>
   </svg>;
 }
 
