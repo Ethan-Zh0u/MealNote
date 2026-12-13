@@ -1,261 +1,161 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Check, Plus, ScanLine, Send, Sparkles, Trash2 } from 'lucide-react';
-import { amountUnit, fields, intake, nutrients, proposedChange, recordItems, roundAmount, summarize, validAmount } from '../shared/nutrition.js';
+import { ArrowUp, Check, ChevronRight, Square, Trash2 } from 'lucide-react';
+import { recordItems } from '../shared/nutrition.js';
 import { api } from './api.js';
-import { localizeSkill, nutrientLabel, nutrientUnit, useI18n } from './i18n.js';
-import { ItemInputs } from './RecordEditor.jsx';
+import { localizeSkill, useI18n } from './i18n.js';
+import { MealProposal, proposalSummary } from './MealProposal.jsx';
+import { AskWelcome, askPrompts } from './AskWelcome.jsx';
+import { describedChoice, planLocalTurn } from './planTurn.js';
+import { journalAnswer } from './journalAnswer.js';
+import { logDate, logPeriod, periodName } from '../shared/journal-date.js';
+import { priorIntake, reportedMeal } from '../shared/action-plan.js';
+import { useReviewRecovery } from './reviewRecovery.js';
+import { canSaveDrink, hasIntake, validEntry } from '../shared/entry-input.js';
 import { foodCountReply } from '../shared/portion-text.js';
+import { manualLogRequest, resumeWaterAnswer } from '../shared/quick-log.js';
 import {
-  applyPortion,
   drinkPreset,
-  genericWheyPer100g,
   journalContext,
   mealName,
   resolveOperations,
-  revisedRecord,
   supplementNames,
 } from '../shared/journal-context.js';
-import { getLocal, setLocal } from './local.js';
-import { pushSetting, recordLocalSettingTime } from './sync.js';
-import { Disclosure, Meta, number, portionText, Sources, SupplementAmounts, Top } from './ui.jsx';
+import { AmountOnlyLog, ServingChoice, SupplementRecipe } from './SupplementRecipe.jsx';
+import { perServing } from '../shared/label-input.js';
+import { hasRecipeData, readyRecipe, recipeFromItem, missingNutrients, withUnitValues } from '../shared/supplements.js';
+import {
+  afterCancellation, applyUpdates, choiceNumber, confirmationSteps, confirmsOriginal, rebaseSteps, reviewSteps, pendingDecision, reviewCommand,
+  continuedLogDay, narrowRemoval, revisePreview, taskAfterTurn, taskFor, variantReply,
+} from '../shared/conversation.js';
+import { getLocal, sameRecordVersion } from './local.js';
+import { closePrompt, mergeChat } from '../shared/setting-sync.js';
+import { pushSetting, saveLocalSetting } from './sync.js';
+import { ChatThread, ChatTurn, ContextStrip, formatFactForUser, SkillFacts } from './ChatThread.jsx';
+import { AskMark, InkLine } from './AskMark.jsx';
+import { AskText, Meta, portionText, Top } from './ui.jsx';
 
 const savedTurns = record => record.conversation ?? [];
 
-function lookup(question, record, dayCaffeine, lang, draft) {
-  const zh = lang === 'zh';
-  const q = question.trim().replace(/[？?。.]$/, '');
-  const qLower = q.toLowerCase();
-  const matches = pattern => pattern.test(q);
-  if (matches(/^(?:帮我(?:查一下|看看)\s*)?(?:我)?今天(?:摄入了?|喝了|记录了?|有)?多少咖啡因$|^how much caffeine (did i log|today)( today)?$/i)) {
-    if (!dayCaffeine?.known) return zh ? '当天还没有咖啡因含量记录。' : 'No caffeine has been logged for this day.';
-    const partial = dayCaffeine.known < dayCaffeine.total ? (zh ? '部分条目缺少含量。' : ' Some entries have missing values.') : '';
-    return zh ? `已记录 ${number(dayCaffeine.value)} mg 咖啡因。${partial}` : `Logged ${number(dayCaffeine.value)} mg of caffeine.${partial}`;
-  }
-  if (!record) return null;
-  const metric = nutrients.find(([key]) => {
-    const enName = nutrientLabel(key, 'en').toLowerCase();
-    const zhName = nutrientLabel(key, 'zh');
-    return q === zhName || q === `这餐有多少${zhName}` || q === `这餐${zhName}是多少` || q === `${zhName}是多少` || q === `这餐吃了多少${zhName}` ||
-      qLower === enName || qLower === `how much ${enName}` || qLower === `how many ${enName}` || qLower === `how much ${enName} in this meal` || qLower === `how many ${enName} in this meal`;
-  });
-  if (metric && !record.pending) {
-    const [key] = metric;
-    const label = nutrientLabel(key, lang);
-    const unit = nutrientUnit(key, lang);
-    const value = summarize([record])[key];
-    if (value.value == null || !value.total) {
-      return zh ? `这餐还没有可计算的${label}记录。` : `No calculable ${label.toLowerCase()} recorded for this meal yet.`;
-    }
-    const partial = value.known < value.total ? (zh ? '部分食物缺少这个数值。' : ' Some items are missing this value.') : '';
-    if (draft) return zh ? `这餐预览的${label}是 ${number(value.value)} ${unit}。${partial}`
-      : `Meal preview ${label.toLowerCase()}: ${number(value.value)} ${unit}.${partial}`;
-    return zh ? `这餐已记录${label} ${number(value.value)} ${unit}。${partial}` : `Recorded ${label.toLowerCase()} for this meal: ${number(value.value)} ${unit}.${partial}`;
-  }
-  const items = recordItems(record);
-  if (items.length !== 1) return null;
-  if (matches(/^(?:我)?(?:刚才|这次)?(?:实际)?(?:吃了|喝了)多少(?:克|毫升)?$|^how much did i (eat|drink)$/i)) {
-    if (record.pending) return zh ? '这杯还没确认实际饮用量。你喝了多少毫升？'
-      : 'The amount for this drink is still unconfirmed. How many mL did you drink?';
-    return items[0].consumed == null && items[0].servingFraction == null
-      ? (zh ? '这餐还没确认实际份量。' : 'Actual consumed portion has not been confirmed yet.')
-      : (zh ? `目前是${portionText(items[0])}。` : `Current portion is ${portionText(items[0])}.`);
-  }
-  if (matches(/^(?:我)?(?:还)?剩(?:下|了)?多少(?:克|毫升)?$|^how much (?:is|was) left$/i)) {
-    return record.pending || items[0].served == null || items[0].consumed == null
-      ? (zh ? '这餐还缺整份或实际份量。' : 'Served or consumed portion is missing for this meal.')
-      : (zh ? `日记里剩下 ${number(items[0].served - items[0].consumed)} ${amountUnit(items[0])}。` : `${number(items[0].served - items[0].consumed)} ${amountUnit(items[0])} left in this entry.`);
-  }
-  return null;
-}
-
-function formatFactForUser(fact, lang) {
-  if (!fact?.text) return null;
-  const zh = lang === 'zh';
-  const { id, text } = fact;
-  if (id === 'view' || id === 'device-time' || id === 'shortcuts' || id.startsWith('web-source-')) return null;
-  if (id === 'water-goal') {
-    const ml = text.match(/(\d+)\s*mL/)?.[1];
-    return ml ? (zh ? `每日饮水参考目标：${ml} mL（以白水为主）` : `Hydration target: ${ml} mL (primarily plain water)`) : null;
-  }
-  if (id === 'user-weight') {
-    const kg = text.match(/(\d+(?:\.\d+)?)\s*kg/)?.[1];
-    return kg ? (zh ? `体重设置：${kg} kg` : `Body weight: ${kg} kg`) : null;
-  }
-  if (id === 'journal-day') {
-    const date = text.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
-    const historical = text.includes('historical');
-    return date
-      ? (zh ? `查看日期：${date}${historical ? '（历史记录）' : ''}` : `Selected date: ${date}${historical ? ' (historical)' : ''}`)
-      : null;
-  }
-  if (id === 'today-totals') {
-    const body = text.replace(/^Actual today \(([^)]+)\) recorded summary:\s*/i, '');
-    return zh ? `今天真实已记：${body}` : `Today's actual log: ${body}`;
-  }
-  if (id === 'recent-7d') {
-    const body = text.replace(/^Recent 7-day summary[^:]*:\s*/i, '');
-    return zh ? `近 7 天记录摘要：${body}` : `Recent 7-day summary: ${body}`;
-  }
-  if (id === 'day-totals') {
-    const picks = [];
-    const grab = (key, labelZh, labelEn, unit) => {
-      const m = text.match(new RegExp(`${key}:\\s*(\\d+(?:\\.\\d+)?)\\s*${unit}`));
-      if (m) picks.push(zh ? `${labelZh} ${m[1]} ${unit}` : `${labelEn} ${m[1]} ${unit}`);
-    };
-    grab('kcal', '热量', 'Calories', 'kcal');
-    grab('protein', '蛋白质', 'Protein', 'g');
-    grab('caffeine', '咖啡因', 'Caffeine', 'mg');
-    grab('fluid', '总液体', 'Fluid', 'mL');
-    if (!picks.length) return zh ? '当日其他记录暂无可计算营养合计' : 'No calculable totals in other day entries';
-    return (zh ? '当日汇总：' : 'Day totals: ') + picks.join(' · ');
-  }
-  if (id.startsWith('day-foods-')) {
-    return (zh ? '当日已记项目：' : 'Logged items: ') + text;
-  }
-  if (id.startsWith('item-')) {
-    const m = text.match(/^(current|saved|proposal)\s+\S*\s+\S+\s+([^,]+),\s*served\s+([^,]+),\s*consumed\s+([^.]+)\./);
-    if (m) {
-      const [, origin, name, , consumed] = m;
-      const prefix = origin === 'current' ? (zh ? '当前条目：' : 'Current entry: ') : (zh ? '记录条目：' : 'Entry: ');
-      return `${prefix}${name}（${consumed}）`;
-    }
-  }
-  return text;
-}
-
-function FormattedAnswer({ text }) {
-  const blocks = String(text ?? '').split(/\n+/).map(line => line.trim()).filter(Boolean);
-  if (blocks.length <= 1) return <>{text}</>;
-  const groups = [];
-  for (const line of blocks) {
-    const isBullet = /^[-•·]\s+/.test(line);
-    const content = isBullet ? line.replace(/^[-•·]\s+/, '') : line;
-    const prev = groups[groups.length - 1];
-    if (isBullet && prev?.type === 'list') prev.items.push(content);
-    else if (isBullet) groups.push({ type: 'list', items: [content] });
-    else groups.push({ type: 'p', text: content });
-  }
-  return <div className="bubble-lines">
-    {groups.map((group, idx) => group.type === 'list'
-      ? <ul key={idx} className="bubble-list">{group.items.map((item, j) => <li key={j}>{item}</li>)}</ul>
-      : <p key={idx}>{group.text}</p>)}
-  </div>;
-}
-
-function tierBadge(item, tr) {
-  if (item.estimateTier === 'verified' || item.estimateTier === 'verified_partial') {
-    return { label: tr('Verified source', '公开数据核实'), tone: 'verified' };
-  }
-  if (item.estimateTier === 'category_estimate') {
-    return { label: tr('Standard reference', '常规参考估算'), tone: 'reference' };
-  }
-  if (item.source === 'estimate' && Object.values(item.nutrition ?? {}).some(validAmount)) {
-    return { label: tr('AI estimate', 'AI 估算'), tone: 'estimate' };
-  }
-  return null;
-}
-
-function MacroStrip({ item, lang }) {
-  const values = intake(item);
-  const keys = item.kind === 'drink'
-    ? ['kcal', 'caffeine', 'sugar', 'protein', 'carbs', 'fat']
-    : ['kcal', 'protein', 'carbs', 'fat', 'sugar'];
-  const shown = keys.filter(key => values[key] != null && (key === 'kcal' || key === 'caffeine' || values[key] > 0 || key === 'protein'));
-  if (!shown.length) return null;
-  return <div className="macro-strip">
-    {shown.map(key => <span key={key} className="macro-pill">
-      <small>{nutrientLabel(key, lang)}</small>
-      <b>{number(values[key])} {nutrientUnit(key, lang)}</b>
-    </span>)}
-  </div>;
-}
-
-function ContextStrip({ record, day, todayDay, lang, tr }) {
-  const items = recordItems(record);
-  const total = summarize([record]);
-  const isHistorical = Boolean(todayDay && day !== todayDay);
-  const parts = [];
-  if (items.length === 1) {
-    const item = items[0];
-    parts.push(record.pending ? tr('Amount unconfirmed', '饮用量待确认') : portionText(item, lang));
-    if (total.kcal.known) parts.push(`${number(total.kcal.value)} ${nutrientUnit('kcal', lang)}`);
-    if (item.kind === 'drink') {
-      const caf = intake(item).caffeine;
-      parts.push(caf != null ? `${tr('Caffeine', '咖啡因')} ${number(caf)} mg` : tr('Caffeine not logged', '咖啡因未记录'));
-    } else if (total.protein.known) {
-      parts.push(`${nutrientLabel('protein', lang)} ${number(total.protein.value)} g`);
-    }
-  } else {
-    parts.push(tr(`${items.length} items`, `${items.length} 项`));
-    if (total.kcal.known) parts.push(`${number(total.kcal.value)} ${nutrientUnit('kcal', lang)}`);
-    if (total.protein.known) parts.push(`${nutrientLabel('protein', lang)} ${number(total.protein.value)} g`);
-  }
-  return <div className="context-strip">
-    {isHistorical && <span className="tier-badge tone-reference">{tr(`Past · ${day}`, `历史记录 · ${day}`)}</span>}
-    <span className="muted">{parts.join(' · ')}</span>
-  </div>;
-}
-
 export function Conversation({
-  initial, today, dayCaffeine, config, save, back, skill: rawSkill, editPortion = false,
+  initial, config, save, back, skill: rawSkill,
   account, view, day, todayDay, rows, allRecords, settings,
-  onConfirmPending, onPreset, onLog, onEdit, onDeleteEntry, onSaveSupplementPreset, onOpenCapture,
-  draft = false, children,
+  onConfirmPending, onPreset, onLog, onEdit, onReplaceRow, onDeleteEntry, onSaveSupplementPreset, onOpenCapture, onManualLog,
+  draft = false, onNutrition, initialQuestion = '', recoverable = false,
+  resume, template = '', onLeave, onOpenEntry, offline = false, syncedAt, onRefresh, onSyncError,
 }) {
   const { lang, tr } = useI18n();
   const skill = rawSkill ? localizeSkill(rawSkill, lang) : null;
   const [record, setRecord] = useState(initial ?? { conversation: [] });
-  const [text, setText] = useState('');
-  const [pending, setPending] = useState('');
+  const [text, setText] = useState(initialQuestion ? '' : resume?.text ?? template);
+  const [pending, setPending] = useState(null);
+  const [choices, setChoices] = useState(null);
+  const opened = useRef(Date.now());
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [mode, setMode] = useState(editPortion ? recordItems(initial).length === 1 ? 'edit' : 'items' : 'chat');
-  const [editing, setEditing] = useState(editPortion ? recordItems(initial)[0] : null);
+  const [error, setError] = useState(() => resume?.stale
+    ? tr('The entry changed. Review your question and send it again.', '记录已更新，请核对输入框里的问题后重新发送。') : '');
   const [prompts, setPrompts] = useState({});
-  const [preview, setPreview] = useState(null);
-  const [previewQueue, setPreviewQueue] = useState([]);
-  const [stepMeta, setStepMeta] = useState({ current: 1, total: 1 });
-  const [alsoSavePreset, setAlsoSavePreset] = useState(false);
-  const [alsoSaveSuppPreset, setAlsoSaveSuppPreset] = useState(false);
+  const [preview, setPreview] = useState(resume?.preview ?? null);
+  const [previewQueue, setPreviewQueue] = useState(resume?.previewQueue ?? []);
+  const [stepMeta, setStepMeta] = useState(resume?.stepMeta ?? { current: 1, total: 1 });
+  useReviewRecovery(account, day, recoverable, saving ? null : preview, previewQueue, stepMeta.current);
+  const [alsoSavePreset, setAlsoSavePreset] = useState(resume?.alsoSavePreset ?? false);
+  const [alsoSaveSuppPreset, setAlsoSaveSuppPreset] = useState(resume?.alsoSaveSuppPreset ?? false);
   const [ready, setReady] = useState(!!initial);
   const inFlight = useRef(null);
   const latest = useRef(null);
+  const proposalTop = useRef(null);
+  const seeded = useRef(false);
+  const [retry, setRetry] = useState(null);
   const inputRef = useRef(null);
   const storageKey = 'chat-' + view + '-' + day;
   const items = initial ? recordItems(record) : [];
+  const previousSource = useRef(initial);
+
+  useEffect(() => {
+    if (draft || !initial || saving || busy || sameRecordVersion(initial, previousSource.current)) return;
+    previousSource.current = initial;
+    if (sameRecordVersion(initial, record)) return;
+    setRecord(initial);
+    if (preview || choices) {
+      setText(current => current || choices?.question || (!preview?.manual && preview?.question) || '');
+      setChoices(null);
+      setPreview(null);
+      setPreviewQueue([]);
+      setStepMeta({ current:1, total:1 });
+      setError(tr('This entry changed on another device. Check the new values before editing.', '这条记录有更新，请按最新份量重新核对。'));
+    }
+  }, [initial, saving, busy, draft, record, preview, choices, tr]);
+
+  useEffect(() => {
+    const key = preview?.sourceTurn ?? (preview?.type === 'log' ? preview.turnId : null);
+    if (!key || initial || saving || busy || !ready) return;
+    const completed = preview.sourceTurn && savedTurns(record).some(t=>t.id === preview.sourceTurn && t.completed);
+    const saved = allRecords?.find(r=>r.id === 'ask-' + key);
+    if (!saved && !completed) return;
+    setError(saved ? tr('This meal is already in the journal.', '这餐已经记入日记了。')
+      : tr('This request was closed on another device.', '另一个设备已结束这次记录。'));
+    setChoices(null);
+    advanceQueue(record,saved);
+  },[initial, saving, busy, ready, record, allRecords, preview, previewQueue, tr]);
 
   useEffect(() => {
     if (initial) return;
     let live = true;
     getLocal(account, storageKey).then(saved => {
-      if (live && Array.isArray(saved?.turns)) setRecord({ conversation: saved.turns });
+      if (!live || !Array.isArray(saved?.turns)) return;
+      setRecord(current => {
+        const local = { turns:savedTurns(current), task:current.task };
+        const newerLocal = local.turns.at(-1)?.date > (saved.turns.at(-1)?.date ?? 0);
+        const merged = newerLocal ? mergeChat(saved, local) : mergeChat(local, saved);
+        return { conversation:merged.turns, task:merged.task };
+      });
     }).catch(() => {}).finally(() => { if (live) setReady(true); });
     return () => { live = false; };
-  }, [account, storageKey]);
+  }, [account, storageKey, syncedAt]);
   useEffect(() => () => inFlight.current?.abort(), []);
   useEffect(() => {
-    if (!editPortion && (preview || pending || savedTurns(record).length)) {
+    if (ready && !config.loading && initialQuestion && !seeded.current) {
+      seeded.current = true;
+      void ask(initialQuestion);
+    }
+  }, [ready, config.loading, initialQuestion]);
+  // Follow new replies. Editing a field in the same card must not move the page.
+  const lastTurn = savedTurns(record).at(-1)?.id;
+  const previousReply = useRef(null);
+  useEffect(() => {
+    if (!ready) return;
+    const next = { lastTurn, proposal: preview?.once, question: preview?.question };
+    const old = previousReply.current;
+    previousReply.current = next;
+    if (!pending && preview && (old?.proposal !== preview.once || old?.question !== preview.question)) {
+      proposalTop.current?.scrollIntoView({ block: 'start' });
+    } else if (pending || choices || (lastTurn && old?.lastTurn !== lastTurn)) {
       latest.current?.scrollIntoView({ block: 'end' });
     }
-  }, [preview, pending, record]);
+  }, [ready, pending, choices, lastTurn, preview?.once, preview?.question]);
 
-  async function update(next) {
-    if (initial) await save(next);
-    else {
-      const payload = { turns: next.conversation.slice(-24) };
-      const updatedAt = Date.now();
-      await Promise.all([
-        setLocal(account, storageKey, payload),
-        recordLocalSettingTime(account, storageKey, updatedAt),
-      ]).catch(() =>
-        setError(tr('This conversation is only available while it’s open.', '这次对话仅在当前页面保留。')));
-      void pushSetting(storageKey, payload, updatedAt).catch(() => {});
+  async function update(next, expected = record) {
+    if (initial) {
+      const saved = await save(next, expected);
+      if (saved?.id && saved.id === next.id) next = saved;
+    } else {
+      const payload = { turns: next.conversation.slice(-24), task: next.task };
+      try {
+        const { value, updatedAt } = await saveLocalSetting(account, storageKey, payload);
+        next = { ...next, conversation:value.turns, task:value.task };
+        if (!offline) void pushSetting(storageKey, value, updatedAt).then(refresh=>{
+          if (refresh) return onRefresh?.();
+        }).catch(() => onSyncError?.());
+      } catch {
+        setError(tr('This conversation is only available while it’s open.', '这次对话仅在当前页面保留。'));
+      }
     }
     setRecord(next);
+    return next;
   }
 
-  function context() {
+  function context(question = '') {
     const data = journalContext({
       records: rows,
       allRecords,
@@ -265,37 +165,151 @@ export function Conversation({
       current: initial ? record : null,
       view,
       draft,
+      question, task: taskFor(preview) ?? record.task,
+      preview, last:skill ? null : savedTurns(record).at(-1),
       pendingItems: preview?.items ?? [],
     });
     if (skill) data.facts = data.facts.filter(f => f.id === 'note' || f.id.startsWith('item-'));
     return data;
   }
 
-  function append(question, reply, next = record) {
-    const turn = { ...reply, task: skill?.id, question, revision: next.revision, id: crypto.randomUUID(), date: Date.now() };
-    return update({ ...next, conversation: [...savedTurns(next), turn] });
+  function withTurn(question, reply, next, id = crypto.randomUUID()) {
+    const turn = { ...reply, task: skill?.id, question, revision: next.revision, id, date: Date.now() };
+    const active = taskAfterTurn(next.task, reply, question, day, todayDay);
+    // The prompt ID doubles as the later journal entry key. A detour or a
+    // portion correction must not fork a shared meal into two device writes.
+    const sameMeal = active?.intent==='water_amount' && active.sourceTurn &&
+      next.task?.intent==='water_amount' && active.sourceTurn===next.task.sourceTurn && active.day===next.task.day;
+    const task = active && reply.task && !sameMeal ? { ...active, sourceTurn:id } : active;
+    const turns = sameMeal || active === next.task ? savedTurns(next) : closePrompt(savedTurns(next),next.task?.sourceTurn);
+    return { ...next, task, conversation: [...turns, turn] };
   }
 
-  function startQueue(list, question) {
+  function append(question, reply, next = record, id, expected = record) {
+    return update(withTurn(question, reply, next, id), expected);
+  }
+
+  async function toggleNote(turn) {
+    if (busy || saving) return;
+    const conversation = savedTurns(record).map(value => value.id === turn.id ? { ...value, saved: !value.saved } : value);
+    setSaving(true);
+    setError('');
+    try { await update({ ...record, conversation }); }
+    catch (error) { setError(error.message || tr('Could not save note. Try again.', '笔记未保存，请重试。')); }
+    finally { setSaving(false); }
+  }
+
+  function finishDrink(turn, path) {
+    const { name, kind } = turn.notFoundDrink;
+    const preset = kind === 'preset';
+    const targetDay = preset ? day : turn.requestedDay ?? logDate(turn.question, day, todayDay).day;
+    onOpenCapture(path, name, preset, targetDay, (entry, message) => finishEntry(turn, entry, message));
+  }
+
+  async function finishEntry(turn, entry, message) {
+    setText(current => current.trim() === turn.question ? '' : current);
+    setRetry(null);
+    setError('');
+    // The editor already committed the entry or shortcut. A failed chat
+    // update must never invite a second submission of the same drink.
+    let answer = message;
+    if (entry?.pending) answer = tr(`${entry.name} is pending. No intake logged yet.`, `「${entry.name}」待确认，暂未计入摄入。`);
+    else if (entry) answer = [tr(`Logged ${entry.name}.`, `已记录「${entry.name}」。`), proposalSummary(entry.items, lang)].filter(Boolean).join('\n');
+    if (entry && entry.day !== day) answer = entry.day + ' · ' + answer;
+    const receipt = { id:turn.id, question:turn.question, task:turn.task, date:Date.now(),
+      revision:record.revision, answer, contextual:true, isActionLog:true, entryId:entry?.id, entryRevision:entry?.revision };
+    const prior = closePrompt(savedTurns(record),record.task?.sourceTurn);
+    const next = { ...record, task:null, conversation:[...prior.filter(t => t.id !== turn.id), receipt] };
+    try { await update(next); }
+    catch {
+      setRecord(next);
+      setError(tr('Saved. This reply is only available while the chat is open.', '保存成功，这条回复只在本次对话中保留。'));
+    }
+  }
+
+  function dateIssue(issue) {
+    return issue === 'multiple' ? tr('Log one date at a time.', '请按日期分开记。')
+      : tr('Choose a valid date today or earlier.', '请填写今天或之前的有效日期。');
+  }
+
+  function startQueue(list, question, turnId = crypto.randomUUID()) {
     if (!list.length) return;
+    list = reviewSteps(list, initial ? record : null);
+    if (!list) {
+      setText(current => current || question);
+      setError(tr('The same item would be edited and deleted. Choose one action.', '同一项同时要求修改和删除，请选一个操作。'));
+      return;
+    }
+    const previous = !initial && !preview && priorIntake(question,savedTurns(record).at(-1)?.question);
+    const when = previous ? previous.original+' '+question : reportedMeal(question) || question;
+    const requested = logDate(when, day, todayDay);
+    if (requested.issue && list.some(step => step.type === 'log' || (!initial && step.type === 'append'))) {
+      setText(current => current || question);
+      setError(dateIssue(requested.issue));
+      return;
+    }
+    const period = logPeriod(when);
+    list = list.map(step => step.type === 'log' || (!initial && step.type === 'append')
+      ? { ...step, day:step.day ?? requested.day, period:step.initialQuestion ? step.period : period ?? step.period } : step);
+    // Allocate each confirmation ID before the first pagehide. Replaying a
+    // checkpoint must identify the same later meals, even across two tabs.
+    list = list.map((step,index)=>({...step,turnId:index===0 ? turnId : crypto.randomUUID()}));
+    if (preview) {
+      // A new request must not silently replace the unfinished one.
+      setPreviewQueue(queue => [...queue, ...list.map(step => ({ ...step, initialQuestion: question }))]);
+      setStepMeta(meta => ({ ...meta, total: meta.total + list.length }));
+      return;
+    }
     const afterTurnIndex = savedTurns(record).filter(turn => turn.task === skill?.id).length;
-    setPreview({ ...list[0], question, afterTurnIndex });
+    setPreview({ ...list[0], turnId, once: confirmationSteps(), question, initialQuestion: question, afterTurnIndex });
     setPreviewQueue(list.slice(1));
     setStepMeta({ current: 1, total: list.length });
     setAlsoSavePreset(false);
     setAlsoSaveSuppPreset(false);
-    setText('');
   }
 
   function propose(next, question) {
+    if (preview && next.once === preview.once) {
+      setPreview({ ...next, question }); return;
+    }
     startQueue([next], question);
   }
 
-  function advanceQueue() {
+  function correctPortion(change, question) {
+    setChoices(null);
+    setError('');
+    if (change.target.origin === 'proposal') {
+      propose(revisePreview(preview, change, question), question);
+    } else {
+      propose(change, question);
+    }
+  }
+
+  function selectChoice(match) {
+    if (!choices.logging) return correctPortion(match, choices.question);
+    setError(''); setChoices(null); startQueue([match], choices.question);
+  }
+
+  async function reviewOperations(operations, question, turnId) {
+    const here = operations.filter(op => op.target?.origin === 'proposal');
+    if (preview && here.length) {
+      const revised = here.reduce((current, op) => current && revisePreview(current, op, question), preview);
+      const later = operations.filter(op => op.target?.origin !== 'proposal');
+      if (!revised) {
+        if (!later.length) return discardStep();
+        throw new Error(tr('Finish the current review before starting another.', '请先处理这张核对单，再继续下一笔。'));
+      }
+      propose(revised, question);
+      if (later.length) startQueue(later, question, turnId);
+    } else startQueue(operations, question, turnId);
+  }
+
+  function advanceQueue(latestRecord = record, savedEntry) {
     if (previewQueue.length > 0) {
-      const [nextStep, ...rest] = previewQueue;
-      const afterTurnIndex = savedTurns(record).filter(turn => turn.task === skill?.id).length;
-      setPreview({ ...nextStep, question: preview?.question ?? '', afterTurnIndex });
+      const [nextStep, ...rest] = rebaseSteps(previewQueue, savedEntry ?? latestRecord);
+      const afterTurnIndex = savedTurns(latestRecord).filter(turn => turn.task === skill?.id).length;
+      const request = nextStep.initialQuestion ?? preview.initialQuestion ?? preview.question;
+      setPreview({ ...nextStep, turnId: nextStep.turnId ?? crypto.randomUUID(), once: confirmationSteps(), initialQuestion: request, question: request, afterTurnIndex });
       setPreviewQueue(rest);
       setStepMeta(meta => ({ ...meta, current: meta.current + 1 }));
       setAlsoSavePreset(false);
@@ -310,161 +324,312 @@ export function Conversation({
     return false;
   }
 
+  async function discardStep() {
+    if (saving) return;
+    setError('');
+    setChoices(null);
+    if (record.task && !previewQueue.length) {
+      setSaving(true);
+      try {
+        const turns = savedTurns(record);
+        await update({ ...record, task:null, conversation:closePrompt(turns,record.task.sourceTurn ?? turns.at(-1)?.id) });
+      } catch (issue) { setError(issue.message); return; }
+      finally { setSaving(false); }
+    }
+    advanceQueue();
+  }
+
+  function stop(event) {
+    // A click must never become a submit when React renders the send action.
+    event.preventDefault();
+    inFlight.current?.abort();
+    inFlight.current = null;
+    if (!skill) setText(current => current || pending?.question || '');
+    setPending(null);
+    setBusy(false);
+  }
+
+  function leave() {
+    if (saving) return;
+    inFlight.current?.abort();
+    onLeave?.({
+      text: text || choices?.question || pending?.question || (!seeded.current ? initialQuestion : ''),
+      revision:record.revision, updatedAt:record.updatedAt,
+      preview, previewQueue, stepMeta, alsoSavePreset, alsoSaveSuppPreset,
+    });
+    back();
+  }
+
   async function ask(value) {
-    const q = (skill ? skill.name : value).trim();
+    let q = (skill ? skill.name : value).trim();
     if (!ready || busy || saving || inFlight.current || !q || (skill && skill.fields.some(field => field.required && !prompts[field.id]?.trim()))) return;
     setError('');
-    const current = preview?.items ?? items;
-    if (!skill && current.length === 1) {
-      const item = current[0];
-      const change = preview?.type === 'preset' ? null : proposedChange(q, item);
-      if (change) {
-        propose(preview ? { ...preview, items: [change], before: item } : { type: 'update', items: [change], before: item }, q);
+    setRetry(null);
+    if (!skill && text.trim() === q) setText('');
+    const position = !skill && !choices && variants.length && /^(?:选|第|(?:就)?(?:用|选|要|是)(?:第|最后)|最后|the |first|second|third|last)/i.test(q)
+      ? choiceNumber(q, variants.length) : null;
+    if (position === 0) {
+      setError(tr('Choose one of the listed products.', '请从上面的产品中选一款。'));
+      return;
+    }
+    if (position) q = variants[position - 1];
+    const selecting = !skill && variants.includes(q);
+    if (selecting && !recipeOnly && !(supplement.consumed > 0)) {
+      setError(tr('Enter the amount you had first.', '请先填本次用量。'));
+      return;
+    }
+    const follow = !skill && afterCancellation(q);
+    const last = savedTurns(record).at(-1);
+    const command = !skill && (follow ? 'cancel' : confirmsOriginal(q,preview,last) ? 'confirm' : reviewCommand(q));
+    if (choices && !follow) {
+      const index = choiceNumber(q, choices.matches.length);
+      if (command === 'confirm' || index === 0) {
+        setError(tr('Choose one of the items above.', '请先从上面的选项里选一项。'));
         return;
       }
-      if (item.kind === 'drink' && /^(?:把这杯)?(?:设为常用|存为常用饮品|存为常用|保存标签|save (?:as )?(?:a )?(?:drink )?(?:shortcut|preset))[。!.]?$/i.test(q)) {
-        propose({ type: 'preset', items: [drinkPreset(item)] }, q);
+      if (index) { selectChoice(choices.matches[index - 1]); return; }
+      if (command === 'cancel' || command === 'skip') { setChoices(null); return; }
+      const match = describedChoice(q,choices.matches,day,todayDay);
+      if (match) { selectChoice(match); return; }
+      if (match === false) {
+        setError(tr('Choose one of the items above.', '请先从上面的选项里选一项。'));
         return;
       }
     }
-    const direct = !skill && !preview ? lookup(q, initial ? record : null, dayCaffeine ?? today, lang, draft) : null;
+    if (command === 'skip') {
+      if (preview) await discardStep();
+      else setError(tr('Nothing is waiting for confirmation.', '目前没有待确认的内容。'));
+      return;
+    }
+    const promote = !initial && !preview && !last?.isActionLog && !last?.cancel && priorIntake(q,last?.question);
+    if (command === 'confirm' && !promote) {
+      if (!preview && record.task?.intent==='water_amount') {
+        setError(tr('How many mL of water did you drink?', '这次水喝了多少毫升？'));
+      } else if (!preview) setError(tr('Nothing is waiting for confirmation.', '目前没有待确认的内容。'));
+      else if (isDestructive) setError(tr('Use the removal button to confirm.', '请核对删除范围，再点上方的删除按钮。'));
+      else if (preview.unscaledServing) setError(tr('Choose the serving size first.', '先选择每份对应的用量。'));
+      else if (invalidPreview) setError(tr('Check the missing details above.', '请先补全上方标出的信息。'));
+      else if (incompleteRecipe) setError(tr('Add the missing nutrients or choose Save recipe draft.', '补全营养值后可以保存常用配方，也可以点「存为配方草稿」。'));
+      else if (portionOnly) setError(tr('Check nutrition first or choose Just log the amount.', '请先核对营养值，或点开「只记用量」。'));
+      else { await confirm(preview.type); return; }
+      proposalTop.current?.scrollIntoView({ block:'start' });
+      return;
+    }
+    if (command === 'cancel') {
+      const read = follow && journalAnswer(follow,{rows,allRecords,settings,lang,day,todayDay});
+      setPreview(null); setPreviewQueue([]); setChoices(null); setText(follow && !read ? follow : '');
+      setStepMeta({ current: 1, total: 1 });
+      setSaving(true);
+      const response = [tr('Cancelled.', '已取消。'),read?.answer].filter(Boolean).join(' ');
+      try { await append(q, { ...read, cancel: true, contextual: !!read, answer:response }); }
+      catch (issue) { setError(issue.message); }
+      finally { setSaving(false); }
+      return;
+    }
+    if (isDestructive) {
+      const restriction = narrowRemoval(q,preview);
+      if (restriction) {
+        if (restriction.cancel) {
+          await discardStep();
+          setError(tr('Removal cancelled. Specify one item to remove.', '已取消这次删除。请说清楚只要移除哪一项。'));
+        } else setPreview(restriction.preview);
+        proposalTop.current?.scrollIntoView({ block:'start' });
+        return;
+      }
+      setError(tr('Keep or remove the entry first.', '请先选择保留或移除，再继续这句话。'));
+      setText(current => current || q);
+      proposalTop.current?.scrollIntoView({ block:'start' });
+      return;
+    }
+    const plan = skill || selecting ? {} : planLocalTurn(q, {
+      current:initial ? record : null, preview, last:savedTurns(record).at(-1), task:record.task,
+      day, todayDay, rows, allRecords, settings, draft, lang, view, localOnly:!config.questions && !config.loading,
+    });
+    if (choices && !plan.answer?.dayRead && !plan.answer?.mealRead && !plan.answer?.rangeRead) setChoices(null);
+    if (plan.invalidLabel) {
+      setError(tr('Check the serving size and nutrition values. Your draft is unchanged.', '请核对每份用量和营养值，草稿已保留。'));
+      setText(q);
+      return;
+    }
+    if (plan.unavailableVersion) {
+      setError(preview ? tr('Finish the current review first.', '请先处理当前核对单。')
+        : tr('No other synced version of this item is available here.', '当前记录里没有这项的另一版。'));
+      return;
+    }
+    if (plan.dateIssue) { setError(dateIssue(plan.dateIssue)); return; }
+    if (plan.discard) { await discardStep(); return; }
+    if (plan.meals) { startQueue(plan.meals,plan.meals[0].initialQuestion); return; }
+    if (plan.units) { chooseServing(plan.units); return; }
+    if (plan.changes) { await reviewOperations(plan.changes,q); return; }
+    if (plan.correction) { correctPortion(plan.correction,q); return; }
+    if (plan.proposal) { propose(plan.proposal,q); return; }
+    if (plan.choices) {
+      setChoices({ question:q, matches:plan.choices, id:crypto.randomUUID(), logging:plan.logging });
+      return;
+    }
+    const { answer, choice } = plan;
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
-    setPending(q);
-    setText('');
+    const turnId = crypto.randomUUID();
+    setPending({ question: q, id: turnId });
     try {
-      const { facts, byId } = context();
+      if (answer) {
+        if (plan.revisedPreview) setPreview(plan.revisedPreview);
+        else if (plan.missingAmount) setPreview(active=>active && { ...active, items:active.items.map(item=>
+          item.id === plan.missingAmount ? {...item,consumed:null,servingFraction:null} : item) });
+        await append(q, answer, record, turnId);
+        return;
+      }
+      const { facts, byId, scope, dayRead, mealRead } = context(q);
       const countReply = !skill && initial && (!preview || ['update', 'append', 'log'].includes(preview.type))
         ? foodCountReply(q, [...byId].flatMap(([id, { item, origin }]) =>
           origin === (preview ? 'proposal' : 'current') && ['food', 'drink'].includes(item.kind)
             ? [{ id, name: item.name, kind: item.kind, served: item.served }] : []))
         : null;
-      if (!direct && !countReply && !config.questions) throw new Error(tr('AI is offline. Saved portions and local edits are available.', 'AI 暂不可用，仍可查已记份量、修改记录。'));
+      if (!choice && !countReply && !config.questions) throw new Error(tr('AI is offline. Saved portions and local edits are available.', 'AI 暂不可用，仍可查已记份量、修改记录。'));
       const history = savedTurns(record).filter(turn => turn.contextual && turn.task === skill?.id &&
-        (turn.revision ?? '') === (record.revision ?? '')).slice(-4).map(({ question, answer }) => ({ question, answer }));
-      const reply = direct ? { answer: direct, ids: [], contextual: true } : countReply ?? await api('/ask', {
+        (turn.revision ?? '') === (record.revision ?? '')).slice(-4).map(({ question, original, answer }) => ({
+          question: original && original !== question ? (original + '\n' + question).slice(-600) : question, answer,
+        }));
+      const raw = choice || countReply || await api('/ask', {
         method: 'POST', signal: controller.signal, body: {
-          question: q, facts, history, scope: initial ? 'meal' : 'day',
+          question: q, facts, history, scope,
           ...(skill ? { skill: JSON.stringify({ instruction: skill.instruction, fields: prompts }) } : {}),
         },
       });
       if (controller.signal.aborted) return;
-      const hasWrite = reply.change || reply.action || reply.labelUpdate || reply.removeItem || reply.deleteEntry || reply.operations?.length;
+      const resumedWater = !preview && !initial && !skill && resumeWaterAnswer(q,record.task,raw,{day,todayDay,lang});
+      if (resumedWater?.type==='log') { propose(resumedWater,q); return; }
+      const reply = resumedWater || raw;
+      if (!selecting && reply.cancel) { setPreview(null); setPreviewQueue([]); }
+      const hasWrite = reply.change || reply.action || reply.waterChoice || reply.labelUpdate || reply.removeItem || reply.deleteEntry || reply.operations?.length;
       if (hasWrite) {
-        const list = await resolveOperations(reply, byId, (kind, note) => api('/estimate', {
+        const result = selecting ? variantReply(preview, q, reply) : reply;
+        if (!result) throw new Error(tr('Could not verify this product. Your draft is unchanged.', '暂时无法核对这款产品，已保留原草稿。'));
+        const list = await resolveOperations(result, byId, (kind, note) => api('/estimate', {
           method: 'POST', signal: controller.signal, body: { kind, note, source: 'text' },
-        }), settings, lang);
+        }), settings, lang, preview ? undefined : record.task);
         if (controller.signal.aborted) return;
         if (!list.length) throw new Error(tr('Which item and portion do you mean?', '请说一下具体是哪一项、多少份。'));
-        if (list.length === 1 && list[0].target?.origin === 'proposal' && preview) {
-          const next = list[0];
-          if (preview.type === 'preset') {
-            // Preserve preset type when editing cup size/recipe on a drink shortcut preview;
-            // only convert to log if user explicitly applied a partial consumption fraction (< 1).
-            const isPartialDrink = reply.change?.kind === 'fraction' && reply.change.value < 1;
-            const target = next.items[0];
-            propose({ ...preview, type: isPartialDrink ? 'log' : 'preset', items: [isPartialDrink ? target : drinkPreset(target)], uncertainties: next.uncertainties }, q);
-            return;
-          }
-          const item = next.items[0];
-          propose({ ...preview, items: preview.items.map(old => old.id === item.id ? item : old), before: next.before, uncertainties: next.uncertainties }, q);
+        const resumed = !preview && continuedLogDay(q, record.task, reply, day, todayDay);
+        if (resumed) for (const op of list) if (op.type === 'log') {
+          op.day = resumed;
+          op.period = record.task.period;
+          if (list.length === 1) op.sourceTurn = record.task.sourceTurn;
+        }
+        if (preview && list.length === 1 && (recipeOnly || selecting) && list[0].type === preview.type) {
+          const replacement = list[0].items[0];
+          propose({ ...preview, ...list[0], unscaledServing:null, items: [{ ...replacement,
+            gramsPerUnit: replacement.gramsPerUnit ?? (replacement.unit === supplement.unit ? supplement.gramsPerUnit : undefined) }] }, q);
         } else {
-          startQueue(list, q);
+          await reviewOperations(list, q, turnId);
         }
         return;
       }
-      if (reply.needsSupplementDetails && preview?.items.some(item => item.kind === 'supplement')) setPreview(null);
+      const excludesCurrent = facts.some(fact => fact.id === 'day-including-current');
       const evidence = (reply.ids ?? [])
         .map(id => facts.find(fact => fact.id === id))
-        .map(fact => formatFactForUser(fact, lang))
+        .map(fact => formatFactForUser(fact, lang, byId.get(fact?.id), excludesCurrent))
         .filter(Boolean);
-      await append(q, { ...reply, evidence });
-    } catch (issue) { if (!controller.signal.aborted) { setError(issue.message); setText(q); } }
+      const requested = reply.notFoundDrink && logDate(q, day, todayDay);
+      if (requested?.issue) throw new Error(dateIssue(requested.issue));
+      const requestedDay = requested?.day;
+      const anchor = !skill && reply.contextual && !reply.task && !reply.notFoundDrink
+        ? { ...(dayRead && {dayRead}), ...(mealRead && {mealRead}) } : {};
+      await append(q, { ...reply, ...anchor, evidence, ...(requestedDay && { requestedDay }) }, record, turnId);
+    } catch (issue) {
+      if (!controller.signal.aborted) {
+        setError(issue.message);
+        if (!skill) {
+          setText(current => current || q);
+          const unavailable = !config.questions || issue.status === 0 || issue.status >= 500 || issue.invalidResponse;
+          const manual = unavailable && !initial && !preview && onManualLog && manualLogRequest(q,view);
+          const requested = manual && logDate(q,day,todayDay);
+          if (requested?.issue) setError(dateIssue(requested.issue));
+          else if (manual) setError(tr('Couldn’t match this entry.', '这句暂时没识别出来。'));
+          setRetry({ question:q, id:turnId, ...(manual && !requested.issue && { kind:manual, day:requested.day }) });
+        }
+      }
+    }
     finally {
       if (inFlight.current === controller) inFlight.current = null;
-      if (!controller.signal.aborted) { setBusy(false); setPending(''); }
+      if (!controller.signal.aborted) { setBusy(false); setPending(null); }
     }
   }
 
-  function prepare(item) {
-    if (!item.name?.trim() || (item.served != null && !validAmount(item.served)) ||
-        (item.consumed != null && !validAmount(item.consumed)) ||
-        (item.gramsPerUnit != null && !validAmount(item.gramsPerUnit))) {
-      setError(tr('Check the item name and consumed amount.', '请核对名称和实际份量。'));
-      return;
-    }
-    const normalized = item.kind !== 'supplement' && item.served != null && item.consumed != null && item.consumed > item.served
-      ? { ...item, served: item.consumed } : item;
-    const before = items.find(current => current.id === normalized.id);
-    const corrected = before && normalized.name !== before.name && before.original && normalized.name !== before.original.name
-      ? { ...normalized, nutrition: {}, source: 'manual', fixedCaffeine: null } : normalized;
-    propose({ type: 'update', items: [corrected], before }, tr('Portion & label', '份量与标签'));
-    setMode('chat');
+  function editManually() {
     setError('');
+    setRetry(null);
+    startQueue([{ type:'update', items, beforeItems:items, manual:true }], tr('Edit manually', '手动修改'));
   }
 
-  const supplement = preview?.type === 'log' && preview.items.length === 1 && preview.items[0].kind === 'supplement'
+  const recipeOnly = preview?.type === 'supplement_preset';
+  const supplement = (recipeOnly || preview?.type === 'log') && preview.items.length === 1 && preview.items[0].kind === 'supplement'
     ? preview.items[0] : null;
-  const supplementValues = supplement && intake(supplement);
-  const portionOnly = supplement && fields.every(([key]) => supplementValues[key] == null);
-  const invalidSupplement = supplement && (!supplement.name.trim() || !validAmount(supplement.consumed) ||
-    supplement.consumed <= 0 || supplement.consumed > 5000 || !validAmount(supplement.served) || supplement.served <= 0 ||
-    (supplement.gramsPerUnit != null && !validAmount(supplement.gramsPerUnit)));
+  const variants = supplement && config.questions ? taskFor(preview).candidates ?? [] : [];
+  const incompleteRecipe = recipeOnly && !readyRecipe(supplement);
+  const portionOnly = ['log','append'].includes(preview?.type) &&
+    preview.items.some(item => item.kind === 'supplement' && missingNutrients(item).length > 0);
+  const offerRecipe = supplement && !recipeOnly && !portionOnly && !supplement.recipeId && onSaveSupplementPreset;
+  // An untouched manual row belongs to the meal summary, never to the change history.
+  const changes = preview?.type === 'update' && preview.manual
+    ? preview.items.filter(item => !preview.beforeItems.includes(item)) : preview?.items ?? [];
+  const pendingZero = record.pending && preview?.type === 'update' && changes.some(item => pendingDecision(item) === 'delete_entry');
+  const invalidPreview = preview && !['delete_entry', 'remove_item'].includes(preview.type) &&
+    (preview.type === 'preset' ? preview.items.length !== 1 || !canSaveDrink(preview.items[0])
+      : recipeOnly ? !preview.items.every(validEntry) : !changes.length || pendingZero || !changes.every(item =>
+        preview.type === 'update' && (record.pending || item.consumed === 0 && !preview.manual) ? validEntry(item) : hasIntake(item)));
+  const reviseSupplement = updated => {
+    setError('');
+    const changedProduct = updated.name !== supplement.name || updated.label !== supplement.label ||
+      updated.nutrition !== supplement.nutrition;
+    setPreview(prev => ({ ...prev, items: [updated], ...(changedProduct && { candidates:undefined, lookupStatus:undefined }) }));
+  };
 
-  function applyGenericWhey() {
-    if (!supplement || supplement.sportsKind !== 'powder') return;
-    const grams = supplement.unit === 'g' ? supplement.consumed : (supplement.gramsPerUnit || 30) * supplement.consumed;
-    const perUnitGrams = supplement.unit === 'g' ? 1 : (supplement.gramsPerUnit || 30);
-    const nutrition = Object.fromEntries(
-      Object.entries(genericWheyPer100g).map(([k, v]) => [k, roundAmount(v * perUnitGrams / 100)]),
-    );
-    setPreview(curr => ({
-      ...curr,
-      items: [{
-        ...supplement,
-        gramsPerUnit: supplement.unit === 'g' ? 1 : perUnitGrams,
-        nutrition: supplement.unit === 'g'
-          ? Object.fromEntries(Object.entries(genericWheyPer100g).map(([k, v]) => [k, roundAmount(v * grams / 100)]))
-          : nutrition,
-        nutritionBasis: supplement.unit === 'g' ? supplement.consumed : 1,
-        source: 'estimate',
-        estimateTier: 'category_estimate',
-      }],
-    }));
+  function chooseServing(units) {
+    const values = perServing(preview.unscaledServing, units);
+    if (values) setPreview(current => ({ ...current, unscaledServing: null, items: [withUnitValues(current.items[0], values)] }));
   }
 
   async function confirm(type) {
-    if (busy || saving || invalidSupplement) return;
+    if (busy || saving || invalidPreview) return;
     setSaving(true); setError('');
-    const item = preview.items[0];
+    const item = changes[0];
     const hasMoreSteps = previewQueue.length > 0;
     try {
       let message;
       let revised = record;
-      if (type === 'delete_entry') {
-        const targetRow = preview.target?.row ?? record;
-        if (onDeleteEntry && targetRow) {
-          await onDeleteEntry(targetRow);
-          setPreview(null);
-          setPreviewQueue([]);
-          return;
-        }
-        throw new Error(tr('Could not delete this entry from here.', '当前页面无法直接删除这条记录。'));
+      let confirmingDrink = false;
+      let entry;
+      if (type === 'supplement_preset') {
+        const recipe = { ...recipeFromItem(item), draft: !readyRecipe(item) };
+        await preview.once('recipe', () => onSaveSupplementPreset(item.sportsKind, recipe));
+        message = item.name + ' · ' + (recipe.draft ? tr('Recipe draft saved. No intake logged.', '已存为配方草稿，未计入日记。')
+          : tr('Recipe saved. No intake logged.', '已保存常用配方，未计入日记。'));
+      } else if (type === 'delete_entry') {
+        if (draft) { await save({ ...record, items: [], removedItemIds: items.map(i => i.id) }); back(); return; }
+        const targetRow = preview.target?.origin === 'saved' ? preview.target.row : record;
+        if (!onDeleteEntry || !targetRow?.id) throw new Error(tr('Could not delete this entry from here.', '当前页面无法直接删除这条记录。'));
+        await preview.once('remove', () => onDeleteEntry(targetRow));
+        if (initial) { setPreview(null); return; }
+        message = tr(`Deleted “${targetRow.name}”.`, `已删除「${targetRow.name}」。`);
       } else if (type === 'remove_item') {
-        const remaining = items.filter(value => value.id !== item.id);
-        if (!remaining.length && onDeleteEntry && !draft) {
-          await onDeleteEntry(record);
-          return;
-        }
-        revised = {
-          ...record,
-          items: remaining,
-          removedItemIds: [item.id],
-          revision: crypto.randomUUID(),
-          name: mealName(remaining, { lang, previous: record }),
+        const saved = preview.target?.origin === 'saved';
+        const source = saved ? preview.target.row : record;
+        const removedItemIds = preview.items.map(i => i.id);
+        const remaining = recordItems(source).filter(value => !removedItemIds.includes(value.id));
+        if (!remaining.length || remaining.length + removedItemIds.length !== recordItems(source).length)
+          throw new Error(tr('Review the changed entry first.', '记录有变动，请重新核对。'));
+        const next = {
+          ...source, items: remaining, ...(draft && {removedItemIds}), revision: crypto.randomUUID(),
+          kind: remaining.length === 1 ? remaining[0].kind : 'both',
+          name: mealName(remaining, { lang, previous: source }),
         };
-        message = tr(`Removed ${item.name} from this meal.`, `已从这餐移除「${item.name}」。`);
+        if (saved) entry = await preview.once('remove', () => onReplaceRow(source, next));
+        else revised = next;
+        const names = preview.items.map(i => i.name).join(lang === 'zh' ? '、' : ', ');
+        message = tr(`Removed ${names} from this meal.`, `已从这餐移除「${names}」。`);
       } else if (type === 'append') {
         const copies = preview.items.map(i => ({ ...i, id: crypto.randomUUID() }));
         if (initial) {
@@ -478,50 +643,74 @@ export function Conversation({
           };
           message = tr(`Added ${copies.map(i => i.name).join(', ')} to this meal.`, `已将${copies.map(i => i.name).join('、')}加入这餐。`);
         } else {
-          await onLog(copies);
+          entry = await preview.once('log', () => onLog(copies, preview.day, undefined, preview.period));
           message = tr(`Logged ${copies.map(i => i.name).join(', ')}.`, `已记录${copies.map(i => i.name).join('、')}。`);
         }
       } else if (type === 'preset') {
-        await onPreset(item);
+        await preview.once('preset', () => onPreset(item));
         message = tr(`Added ${item.name} to My drinks. Tap it to log one.`, `已把${item.name}存到常用饮品，点一下就能记一杯。`);
       } else if (type === 'log') {
-        await onLog(preview.items);
-        if (supplement && alsoSaveSuppPreset && onSaveSupplementPreset) {
-          const perUnitValues = supplement.unit === 'g'
-            ? {}
-            : Object.fromEntries(fields.map(([key]) => [key, supplement.nutrition?.[key]]).filter(([, v]) => validAmount(v)));
-          await onSaveSupplementPreset(supplement.sportsKind, {
-            name: supplement.name,
-            grams: supplement.unit === 'g' ? '' : (supplement.gramsPerUnit ?? ''),
-            values: perUnitValues,
-            label: supplement.label ?? null,
-            sources: supplement.sources,
-          });
-        }
+        const shortcut = offerRecipe && alsoSaveSuppPreset
+          ? { ...recipeFromItem(supplement), draft: !readyRecipe(supplement) } : undefined;
+        entry = await preview.once('log', () => onLog(preview.items, preview.day, shortcut, preview.period,preview.sourceTurn ?? preview.turnId));
         message = tr(`Logged ${preview.items.map(i => i.name).join(', ')}.`, `已记录${preview.items.map(i => i.name).join('、')}。`);
+        if (shortcut) message += shortcut.draft ? tr(' Recipe draft saved.', '配方已存为草稿。') : tr(' Recipe saved.', '已保存常用配方。');
       } else {
-        const oldName = preview.before?.name;
+        const oldName = (preview.beforeItems?.find(row => row.id === item.id) ?? preview.before)?.name;
         message = oldName && oldName !== item.name
           ? tr(`Changed ${oldName} to ${item.name} · ${portionText(item)}.`, `已把「${oldName}」改为「${item.name}」，共 ${portionText(item)}。`)
           : tr(`Updated ${item.name} to ${portionText(item)}.`, `已把${item.name}改为${portionText(item)}。`);
+        if (changes.length > 1) {
+          const names = changes.map(i => i.name + ' ' + portionText(i)).join(lang === 'zh' ? '、' : ', ');
+          message = tr('Updated ', '已更新') + names + tr('.', '。');
+        }
         if (preview.target?.origin === 'saved') {
-          await onEdit(preview.target.row, item);
+          const before = preview.target.row;
+          entry = await preview.once('edit', () => {
+            if (changes.length === 1) return onEdit(before, item);
+            const next = applyUpdates(before,changes);
+            if (!next) throw new Error(tr('This entry changed. Please review it again.', '记录有变动，请重新核对。'));
+            return onReplaceRow(before,next);
+          });
         } else {
-          revised = revisedRecord(record, item);
+          revised = applyUpdates(record, changes);
           if (!revised) throw new Error(tr('This item is no longer available.', '当前记录里找不到这项。'));
-          if (record.pending) {
-            if (alsoSavePreset && item.kind === 'drink') await onPreset(drinkPreset(item));
-            await onConfirmPending(revised, !hasMoreSteps);
-            if (!hasMoreSteps) return;
+          if (record.pending && pendingDecision(item) === 'confirm') {
+            confirmingDrink = true;
+            revised = { ...revised, pending: false, remindAt: null };
+            if (alsoSavePreset && canSaveDrink(item)) message += tr(' Drink shortcut saved.', '已存为常用饮品。');
           }
         }
       }
+      const task = type === 'supplement_preset' && readyRecipe(item)
+        ? { intent: 'recipe_saved', kind: item.sportsKind, product: item.name } : null;
+      if (entry?.day && entry.day !== day) message = entry.day + ' · ' + message;
+      const meal = type === 'update' && (entry ?? revised);
+      const summary = meal?.items?.length > 1 && !meal.pending
+        ? tr('Meal total ', '整餐合计 ') + proposalSummary(meal.items, lang)
+        : (type === 'log' || type === 'append' || (type === 'update' && !revised.pending))
+          ? proposalSummary(preview.items, lang) : '';
+      const next = withTurn(preview.question, { answer: summary ? message + '\n' + summary : message,
+        entryId:entry?.id, entryRevision:entry?.revision,
+        original: preview.initialQuestion !== preview.question ? preview.initialQuestion : undefined,
+        contextual: true, isActionLog: true, task }, revised,
+        type === 'preset' && preview.type === 'log' ? undefined :
+          type === 'log' && preview.sourceTurn ? 'reply-' + preview.sourceTurn : preview.turnId);
+      if (confirmingDrink) {
+        const tag = alsoSavePreset && canSaveDrink(item) ? drinkPreset(item) : undefined;
+        const saved = await preview.once('pending', () => onConfirmPending(next, !hasMoreSteps, record, tag));
+        if (!hasMoreSteps) { onLeave?.({ text:'' }); return; }
+        const current = saved?.id === next.id ? saved : next;
+        setRecord(current);
+        advanceQueue(current);
+        return;
+      }
+      const updated = await update(next);
       if (type === 'preset' && preview.type === 'log') {
         setPreview({ ...preview, shortcutSaved: true });
       } else {
-        advanceQueue();
+        advanceQueue(updated, entry);
       }
-      await append(preview.question, { answer: message, contextual: true, isActionLog: true }, revised);
     } catch (issue) { setError(issue.message); }
     finally { setSaving(false); }
   }
@@ -529,35 +718,10 @@ export function Conversation({
   const turns = savedTurns(record).filter(turn => turn.task === skill?.id);
   const drinkOnly = items.length === 1 && ['drink', 'water'].includes(items[0].kind);
   const [sports, sportsUnit] = supplementNames[view]?.[lang] ?? [];
-  const examples = initial ? [
-    drinkOnly ? tr('I drank half', '我只喝了半杯') : tr('I ate half', '我只吃了一半'),
-    tr('How does this affect my day?', '对我今天的饮食有什么影响？'),
-    ...(drinkOnly && items[0].kind === 'drink' ? [tr('Save as preset', '存为常用饮品')] : []),
-  ] :
-    view === 'day' ? [tr('What could I eat next?', '下一餐吃什么？'), tr('What if I lift tonight?', '如果今晚练力量呢？'), tr('Review my day', '评价今天吃得怎么样')] :
-    view === 'food' ? [tr('What could I eat next?', '下一餐吃什么？'), tr('How are my calories and protein today?', '今天热量和蛋白质够吗？')] :
-    view === 'drink' ? [tr('How much caffeine did I log today?', '今天摄入了多少咖啡因？'), tr('Suggest a lower-sugar drink', '推荐一杯低糖饮品')] :
-    view === 'water' ? [tr('How is my hydration today?', '今天的饮水量怎么样？')] :
-    sports ? [tr(`How should I pair ${sports} with training?`, `${sports}和训练怎么搭配？`)] : [];
-
-  const templates = initial ? [
-    { label: tr('Fix food or recipe…', '更正食物或做法…'), fill: tr('Actually this was ', '其实这个是 ') },
-  ] : view === 'food' ? [
-    { label: tr('Log food by text…', '文字记一餐…'), fill: tr('Log ', '帮我记 ') },
-  ] : view === 'drink' ? [
-    { label: tr('Log a drink…', '文字记饮品…'), fill: tr('Log ', '帮我记 ') },
-    { label: tr('Save shortcut…', '存常用饮品…'), fill: tr('Save shortcut: ', '帮我存为常用饮品：') },
-  ] : view === 'water' ? [
-    { label: tr('Log water (mL)…', '记饮水 (mL)…'), fill: tr('Log 300 mL of water', '帮我记 300 mL 白水') },
-    { label: tr('Save drink shortcut…', '存常用饮品…'), fill: tr('Save shortcut: ', '帮我存为常用饮品：') },
-  ] : sports ? [
-    { label: view === 'creatine' ? tr('Log 5 g creatine…', '记 5 克肌酸…') : tr(`Log ${sports}…`, `记一${sportsUnit}${sports}…`),
-      fill: view === 'creatine' ? tr('Log 5 g of creatine', '帮我记 5 克肌酸') : tr(`Log 1 ${sportsUnit} of ${sports}`, `帮我记 1 ${sportsUnit}${sports}`) },
-    { label: tr('Look up a product…', '查产品营养…'), fill: tr('Look up nutrition for ', '帮我查一下 ') },
-  ] : [
-    { label: tr('Log missed food…', '补记漏掉的食物…'), fill: tr('Log ', '帮我记 ') },
-  ];
-
+  const past = !!todayDay && day !== todayDay;
+  const { examples, templates, hint } = askPrompts({
+    localOnly: !config.questions && !config.loading, initial, drinkOnly, items, past, view, settings, sports, sportsUnit, tr,
+  });
   const fillTemplate = value => {
     setText(value);
     requestAnimationFrame(() => {
@@ -568,20 +732,8 @@ export function Conversation({
     });
   };
 
-  const hint = initial
-    ? (drinkOnly
-      ? tr('Ask about this drink, or say "I drank half"', '问这杯的成分和建议，或说「我只喝了半杯」')
-      : items.length === 1
-        ? tr('Ask about this meal, or say "I ate half"', '问这餐的营养和建议，或说「我只吃了一半」')
-        : tr(`Ask about this meal, or say "I ate half the ${items[0]?.name ?? 'rice'}"`, `问这餐的营养建议，或说「${items[0]?.name ?? '米饭'}只吃了一半」`))
-    : sports ? (view === 'creatine' ? tr('Log 5 g of creatine or ask about timing', '说「记 5 克肌酸」或问训练搭配') : tr(`Log one ${sportsUnit} (or grams) of ${sports}`, `说「记一${sportsUnit}」或直接说克数`))
-      : view === 'water' ? tr('Log 300 mL of water', '帮我记 300 毫升白水')
-        : view === 'day' ? tr('I trained tonight. What else could I eat?', '今晚练完力量，还能吃点什么？')
-          : view === 'food' ? tr('Log a bowl of rice and two eggs', '帮我记一碗米饭和两个鸡蛋')
-            : tr('Save a large iced latte as a shortcut', '帮我把大杯冰拿铁存为常用饮品');
-
   const labels = {
-    update: record.pending ? tr('Confirm drink', '确认饮用量') : draft ? tr('Apply to preview', '应用到草稿') : tr('Confirm change', '确认修改'),
+    update: record.pending && pendingDecision(preview?.items[0] ?? {}) === 'pending' ? tr('Update pending drink', '更新待确认饮品') : record.pending ? tr('Confirm drink', '确认饮用量') : draft ? tr('Apply to preview', '应用到草稿') : tr('Confirm change', '确认修改'),
     preset: tr('Save shortcut', '存为常用饮品'),
     log: tr('Save to journal', '保存到日志'),
     append: initial ? tr('Add to this meal', '加入这餐') : tr('Save to journal', '保存到日志'),
@@ -589,211 +741,164 @@ export function Conversation({
 
   const title = skill
     ? skill.name
-    : <span className="ask-head-title"><Sparkles size={16} className="ask-head-icon" aria-hidden="true" />{view === 'day' ? tr('Daily advice · Ask AI', '今日建议 · Ask AI') : 'Ask AI'}</span>;
+    : <span className="ask-head-title"><AskMark />Ask AI</span>;
 
+  const deleteName = preview?.target?.row?.name || record.name || preview?.items[0]?.name;
+  const removedNames = preview?.items.map(item => item.name).join(lang === 'zh' ? '、' : ', ');
   const isDestructive = preview?.type === 'delete_entry' || preview?.type === 'remove_item';
-  const editableSingle = preview && !isDestructive && preview.items.length === 1 && ['preset', 'log', 'append', 'update'].includes(preview.type)
-    ? preview.items[0] : null;
+  const upcoming = previewQueue[0];
+  const nextLabel = upcoming && ({
+    update:tr('Edit', '修改'), log:tr('Log', '记录'), append:tr('Add', '添加'),
+    preset:tr('Save shortcut', '存为常用'), supplement_preset:tr('Save recipe', '保存配方'),
+    remove_item:tr('Remove', '移除'), delete_entry:tr('Review removal', '核对删除'),
+  })[upcoming.type];
+  const heading = !preview ? '' : isDestructive ? tr('Review removal', '确认移除')
+    : preview.type === 'update' ? tr('Review changes', '核对修改')
+    : preview.type === 'preset' ? tr('Drink shortcut', '常用饮品')
+    : recipeOnly ? tr('Supplement recipe', '补剂配方')
+    : tr('Review entry', '核对记录');
+  const welcome = !skill && !preview && !choices && !turns.length && !pending && ready && !error && (!initialQuestion || seeded.current);
 
   return <section className="screen conversation">
-    <Top title={title} back={back} backDisabled={saving} backText={tr('Close', '关闭')} />
-    {children}
+    <Top title={welcome && view === 'day' ? <span className="ask-head-title">Ask AI</span> : title} back={leave} backDisabled={saving} backText={tr('Close', '关闭')}
+      action={initial && !skill && !preview && !choices && !!items.length &&
+        <button type="button" className="text" disabled={busy || saving} aria-label={tr('Edit manually', '手动修改')}
+          onClick={editManually}>{tr('Edit', '修改')}</button>} />
+    {onNutrition && <button type="button" className="day-context" disabled={saving} onClick={() => onNutrition(leave)}>
+      <span>{day}</span>{tr('Nutrition', '营养详情')}<ChevronRight size={15} />
+    </button>}
     {initial && <div className="detail-ask-head">
-      <h3>{record.name}</h3>
+      <h2>{record.name}</h2>
       <ContextStrip record={record} day={day} todayDay={todayDay} lang={lang} tr={tr} />
     </div>}
-    {!initial && !children && <Meta>{day} · {sports ?? (view === 'food' ? tr('Food', '食物') : view === 'water' ? tr('Water', '饮水') : tr('Drinks & training', '饮品与训练补给'))}</Meta>}
-    {skill && <><Meta>{skill.purpose}</Meta><Disclosure title={tr('Meal facts sent for this run', '本次会发送的餐食记录')}><ul>{context().facts.map(fact => <li key={fact.id}>{formatFactForUser(fact, lang) ?? fact.text}</li>)}</ul></Disclosure></>}
+    {!initial && view !== 'day' && <Meta>{day} · {sports ?? (view === 'food' ? tr('Food', '食物') : view === 'water' ? tr('Water', '饮水') : tr('Drinks & training', '饮品与训练补给'))}</Meta>}
+    {skill && <Meta>{skill.purpose}</Meta>}
+    {skill && config.questions && <SkillFacts data={context()} />}
 
-    {!skill && mode === 'items' && <div className="stack">
-      {items.map(item => <button className="secondary" key={item.id} onClick={() => { setEditing(item); setMode('edit'); }}>{item.name}</button>)}
-    </div>}
+    {welcome && <AskWelcome examples={examples} templates={templates} disabled={!ready || busy || saving}
+      ask={ask} fill={fillTemplate} isDay={view === 'day'} past={past} />}
 
-    {!skill && mode === 'edit' && editing && <div className="sheet stack">
-      <ItemInputs item={editing} change={setEditing} />
-      {editing.original && <div className="chips">
-        <button onClick={() => setEditing({
-          ...applyPortion({ ...editing, served: editing.original.served }, { kind: 'fraction', value: 1 }),
-        })}>{tr('Reset portion', '清除份量修改')}</button>
-        <button onClick={() => setEditing({ ...editing, name: editing.original.name, nutrition: editing.original.nutrition,
-          nutritionBasis: editing.original.served, source: 'estimate' })}>{tr('Restore original food', '恢复原始食物名称')}</button>
-      </div>}
-      {editing.label && <button className="text" onClick={() => setEditing({ ...editing, label: null })}>{tr('Remove nutrition label', '移除包装标签')}</button>}
-      <div className="chips"><button onClick={() => setMode('chat')}>{tr('Cancel', '取消')}</button><button className="primary" onClick={() => prepare(editing)}>{tr('Preview', '预览')}</button></div>
-    </div>}
-
-    {mode === 'chat' && !skill && !preview && !turns.length && !pending && <div className="ask-welcome">
-      <Meta>{tr('Ask questions, log entries in plain words, or adjust portions.', '可以直接提问、一句话记饮食，或随时改份量。')}</Meta>
-      <div className="chips prompts">
-        {examples.map(q => <button key={q} disabled={!ready || busy || saving} onClick={() => ask(q)}>{q}</button>)}
-        {templates.map(tpl => <button key={tpl.label} type="button" className="template-chip" disabled={!ready || busy || saving} onClick={() => fillTemplate(tpl.fill)}>{tpl.label}</button>)}
-      </div>
-    </div>}
-
-    <div className="chat-log" aria-live="polite">
-      {(() => {
-        const previewAnchor = preview
-          ? Math.min(preview.afterTurnIndex ?? turns.length, turns.length)
-          : turns.length;
-        const renderTurn = (turn, idx) => {
-          const isLast = idx === turns.length - 1;
-          const isAfterPreview = !preview || idx >= previewAnchor;
-          const canSaveNote = initial && !turn.isActionLog && !turn.notFoundDrink && turn.contextual !== false;
-          return <div key={turn.id} className="chat-turn">
-            <div className="bubble user-message">{turn.question}</div>
-            <div className="bubble ai-message">
-              <FormattedAnswer text={turn.answer} />
-              {turn.sources?.length > 0 && <><Meta>{tr('Web sources', '网页来源')}</Meta><Sources links={turn.sources} /></>}
+    <ChatThread turns={turns} opened={opened.current} todayDay={todayDay} allRecords={allRecords}
+      onOpenEntry={onOpenEntry} pending={pending} choices={choices} preview={preview} proposalTop={proposalTop}
+      disabled={busy || saving} canCapture={config.ai} finishDrink={onOpenCapture && finishDrink}
+      onNote={initial && toggleNote} ask={ask} selectChoice={selectChoice} cancelChoice={() => { setError(''); setChoices(null); }}>
+      {preview && <ChatTurn anchor={proposalTop} status="preview" key={preview.turnId}
+          recent question={preview.question} original={preview.initialQuestion} actions={
+        <div className="proposal-body stack">
+          {preview.unscaledServing ? <ServingChoice item={preview.items[0]} values={preview.unscaledServing}
+            use={chooseServing} cancel={() => setPreview(p => ({ ...p, unscaledServing:null }))} />
+          : isDestructive ? (
+            <div className="stack">
+              <h2>
+                {preview.type === 'remove_item'
+                  ? tr(`Remove ${removedNames} from this meal?`, `从这餐移除「${removedNames}」？`)
+                  : draft ? tr('Clear every item in this draft?', '清空本次草稿里的全部项目？') : tr(`Delete the entire entry “${deleteName}”?`, `删除整笔「${deleteName}」记录？`)}
+              </h2>
+              <div className="removal-lines">{preview.items.map(item => <div className="row" key={item.id}>
+                <span>{item.name}</span><small>{portionText(item, lang)}</small>
+              </div>)}</div>
+              <button className="primary danger" disabled={busy || saving} onClick={() => confirm(preview.type)}>
+                <Trash2 size={17} />
+                {preview.type === 'remove_item'
+                  ? tr(`Remove ${removedNames}`, `确认移除${removedNames}`)
+                  : draft ? tr('Clear draft items', '清空草稿项目') : tr('Delete entire entry', '确认删除整笔记录')}
+              </button>
+              <button className="text" disabled={busy || saving} onClick={discardStep}>
+                {tr('Keep entry', '保留记录')}
+              </button>
             </div>
-            {turn.notFoundDrink && onOpenCapture && <div className="chips action-chips">
-              <button type="button" className="primary" disabled={busy || saving} onClick={() => onOpenCapture('capture', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-                <Camera size={16} />{tr('Take photo to estimate', '拍照估算')}
-              </button>
-              <button type="button" className="secondary" disabled={busy || saving} onClick={() => onOpenCapture('label', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-                <ScanLine size={16} />{tr('Scan label', '拍营养表')}
-              </button>
-              <button type="button" className="text" disabled={busy || saving} onClick={() => onOpenCapture('manual', turn.notFoundDrink.name, turn.notFoundDrink.kind === 'preset')}>
-                {tr('Enter manually', '手动创建')}
-              </button>
-            </div>}
-            {isLast && isAfterPreview && !pending && turn.quickReplies?.length > 0 && <div className="chips">
-              {turn.quickReplies.map(option => <button key={option} type="button" disabled={busy || saving} onClick={() => ask(option)}>{option}</button>)}
-            </div>}
-            {turn.suggestedLog && isAfterPreview && !pending && <div className="chips">
-              <button type="button" className="template-chip" disabled={busy || saving} onClick={() => ask(lang === 'zh' ? `帮我记 ${turn.suggestedLog.description}` : `Log ${turn.suggestedLog.description}`)}>
-                <Plus size={14} />{lang === 'zh' ? `顺便记一笔：${turn.suggestedLog.label}` : `Log ${turn.suggestedLog.label}`}
-              </button>
-            </div>}
-            {turn.evidence?.length > 0 && <Disclosure title={tr('Journal facts', '记录依据')}><ul>{turn.evidence.map((fact, i) => <li key={i}>{fact}</li>)}</ul></Disclosure>}
-            {canSaveNote && <button className="text" disabled={busy || saving} onClick={() => update({ ...record, conversation: savedTurns(record).map(value => value.id === turn.id ? { ...value, saved: !value.saved } : value) })
-              .catch(() => setError(tr('Could not save note. Try again.', '笔记未保存，请重试。')))}>{turn.saved ? tr('Remove saved note', '取消保存笔记') : tr('Save note', '保存笔记')}</button>}
-          </div>;
-        };
-        const previewCard = preview && <div className="sheet stack proposal">
-      <div className="row">
-        <p className="bubble user-message">{preview.question}</p>
-        {stepMeta.total > 1 && <span className="step-badge">{tr(`Step ${stepMeta.current} of ${stepMeta.total}`, `第 ${stepMeta.current} / ${stepMeta.total} 步`)}</span>}
-      </div>
+          ) : <>
+            {supplement && <>
+              {recipeOnly && <Meta>{tr('Recipe only. This does not log intake.', '只保存配方，不计入当天摄入。')}</Meta>}
+              <SupplementRecipe key={supplement.id} item={supplement} change={reviseSupplement} disabled={busy || saving}
+                ai={config.ai} log={!recipeOnly} status={preview.lookupStatus} review variants={variants} choose={ask} />
+            </>}
+            {!supplement && <MealProposal preview={preview} ai={config.ai} pending={record.pending} current={initial && record} disabled={busy || saving}
+              change={items => { setError(''); setPreview(current => ({ ...current, items })); }} />}
+            {invalidPreview && <Meta>{pendingZero
+              ? tr('Enter an amount above zero. If you had none, return to the pending drink to remove it.', '请输入大于 0 的饮用量。如果没喝，可以返回删除这杯待确认饮品。')
+              : !changes.length ? tr('Choose an item and change its portion.', '点选项目，填写实际用量。')
+              : preview.type === 'preset'
+              ? tr('Add the cup size and calories to save this shortcut.', '补充整杯容量和热量后，就可以存为常用。')
+              : tr('Check the name, amount and nutrition.', '请核对名称、本次用量和营养数值。')}</Meta>}
+            {record.pending && preview.type === 'update' && pendingDecision(preview.items[0]) === 'confirm'
+              && !previewQueue.some(step => step.type === 'preset') && canSaveDrink(preview.items[0]) && (
+              <label className="check">
+                <input type="checkbox" checked={alsoSavePreset} onChange={e => setAlsoSavePreset(e.target.checked)} />
+                {tr('Also save as a drink shortcut', '同时存为常用饮品')}
+              </label>
+            )}
 
-      {isDestructive ? (
-        <div className="stack">
-          <h3>
-            {preview.type === 'remove_item'
-              ? tr(`Remove ${preview.items[0].name} from this meal?`, `从这餐移除「${preview.items[0].name}」？`)
-              : tr(`Delete ${preview.items[0].name}?`, `删除这笔「${preview.items[0].name}」记录？`)}
-          </h3>
-          <Meta>{portionText(preview.items[0], lang)}</Meta>
-          <button className="primary" disabled={busy || saving} onClick={() => confirm(preview.type)}>
-            <Trash2 size={17} />
-            {preview.type === 'remove_item'
-              ? tr(`Remove ${preview.items[0].name}`, `确认移除${preview.items[0].name}`)
-              : tr(`Delete ${preview.items[0].name}`, `确认删除${preview.items[0].name}`)}
-          </button>
-          <button className="text" disabled={busy || saving} onClick={advanceQueue}>
-            {tr('Keep entry', '保留记录')}
-          </button>
-        </div>
-      ) : <>
-        {preview.items.map(item => {
-          const badge = tierBadge(item, tr);
-          const before = preview.type === 'update' && preview.before && preview.items.length === 1 ? preview.before : null;
-          const beforeKcal = before ? intake(before).kcal : null;
-          const afterKcal = intake(item).kcal;
-          return <div className="stack" key={item.id}>
-            <div className="row">
-              <h3>{item.name} · {portionText(item, lang)}</h3>
-              {badge && <span className={`tier-badge tone-${badge.tone}`}>{badge.label}</span>}
+            {offerRecipe && (
+              <label className="check">
+                <input type="checkbox" checked={alsoSaveSuppPreset} onChange={e => setAlsoSaveSuppPreset(e.target.checked)} />
+                {readyRecipe(supplement) ? tr('Save as my usual supplement recipe', '存为我的常用配方')
+                  : tr('Also save a recipe draft', '另存为配方草稿')}
+              </label>
+            )}
+
+            {preview.type === 'preset' && <Meta>{tr('Shortcut only. No intake logged.', '只保存常用饮品，不计入当天摄入。')}</Meta>}
+            {preview.uncertainties?.[0] && <Meta>{preview.uncertainties[0]}</Meta>}
+
+            {preview.day && (preview.changedDay || preview.day !== todayDay || preview.day !== day || preview.period) &&
+              <Meta>{tr('Logging to ' + preview.day, '记入 ' + preview.day)} {periodName(preview.period,lang)}</Meta>}
+            {portionOnly ? <AmountOnlyLog disabled={busy || saving || invalidPreview} onLog={() => confirm(preview.type)} />
+              : incompleteRecipe ? hasRecipeData(supplement) && <button className="text recipe-draft" disabled={busy || saving || invalidPreview}
+                onClick={() => confirm(preview.type)}>{tr('Save recipe draft', '存为配方草稿')}</button> :
+            <button className="primary" disabled={busy || saving || invalidPreview} onClick={() => confirm(preview.type)}>
+              <Check size={17} />
+              {recipeOnly ? tr('Save recipe only', '只保存常用配方')
+                : preview.type === 'preset' && preview.items[0].estimateTier === 'category_estimate'
+                  ? tr('Save reference shortcut', '按常规参考存为常用')
+                  : preview.type === 'preset' && preview.items[0].referenceRecipe
+                    ? tr('Save this order as a shortcut', '按此规格存为常用')
+                    : labels[preview.type]}
+            </button>}
+            <div className="row proposal-other">
+              <button className="text" disabled={busy || saving} onClick={discardStep}>
+                {stepMeta.total > 1 ? tr('Skip this step', '跳过这步') : tr('Discard', '放弃')}
+              </button>
+              {preview.type === 'log' && !preview.shortcutSaved && preview.items.length === 1 && preview.items[0].kind === 'drink' && canSaveDrink(preview.items[0]) &&
+                <button className="text" disabled={busy || saving} onClick={() => confirm('preset')}>{labels.preset}</button>}
             </div>
-            {before && <div className="diff-row">
-              <span>{portionText(before, lang)}{beforeKcal != null ? ` (${number(beforeKcal)} ${nutrientUnit('kcal', lang)})` : ''}</span>
-              <span aria-hidden="true">→</span>
-              <strong>{portionText(item, lang)}{afterKcal != null ? ` (${number(afterKcal)} ${nutrientUnit('kcal', lang)})` : ''}</strong>
-            </div>}
-            {item.referenceRecipe && <Meta>{tr('Recommended order', '官网推荐点单')} · {item.referenceRecipe}</Meta>}
-            {item.fallbackLabel && <Meta>{tr('Reference recipe', '参考标准')} · {item.fallbackLabel}</Meta>}
-            {item.kind === 'supplement' ? <SupplementAmounts item={item} /> : <MacroStrip item={item} lang={lang} />}
-            {item.kind === 'drink' && item.consumed == null && item.served == null && <Meta>{tr('Volume unknown', '容量未知')}</Meta>}
-            {item.sources?.length > 0 && <><Meta>{tr('Web sources', '网页来源')}</Meta><Sources links={item.sources} /></>}
-          </div>;
-        })}
-
-        {supplement && portionOnly && supplement.sportsKind === 'powder' && (
-          <button type="button" className="secondary" disabled={busy || saving} onClick={applyGenericWhey}>
-            {tr('Use standard whey reference (~78% protein)', '按常规乳清蛋白参考估算（约 78% 蛋白）')}
-          </button>
-        )}
-
-        {editableSingle && <Disclosure title={tr('Adjust size or nutrition', '微调规格与营养')}>
-          <ItemInputs item={editableSingle} fixedServing={Boolean(supplement && supplement.unit !== 'g')} change={updated => {
-            if (!busy && !saving) setPreview(current => ({ ...current, items: [updated] }));
-          }} />
-        </Disclosure>}
-
-        {record.pending && preview.type === 'update' && preview.items[0]?.kind === 'drink' && (
-          <label className="check">
-            <input type="checkbox" checked={alsoSavePreset} onChange={e => setAlsoSavePreset(e.target.checked)} />
-            {tr('Also save as a drink shortcut', '同时存为常用饮品')}
-          </label>
-        )}
-
-        {supplement && onSaveSupplementPreset && (
-          <label className="check">
-            <input type="checkbox" checked={alsoSaveSuppPreset} onChange={e => setAlsoSaveSuppPreset(e.target.checked)} />
-            {tr('Save as my usual supplement recipe', '存为我的常用配方')}
-          </label>
-        )}
-
-        {preview.type === 'preset' && <Meta>{tr('Creates a 1-tap button in Drinks and Water (editable anytime in Manage).', '会在饮品和饮水页创建一键按钮，随时可在「管理」里修改。')}</Meta>}
-        {preview.uncertainties?.[0] && <Meta>{preview.uncertainties[0]}</Meta>}
-
-        <button className="primary" disabled={busy || saving || invalidSupplement} onClick={() => confirm(preview.type)}>
-          <Check size={17} />
-          {portionOnly ? tr('Save portion only', '只记录份量')
-            : preview.type === 'preset' && preview.items[0].estimateTier === 'category_estimate'
-              ? tr('Save reference shortcut', '按常规参考存为常用')
-              : preview.type === 'preset' && preview.items[0].referenceRecipe
-                ? tr('Save this order as a shortcut', '按此规格存为常用')
-                : labels[preview.type]}
-        </button>
-        <div className="row">
-          <button className="text" disabled={busy || saving} onClick={advanceQueue}>
-            {stepMeta.total > 1 ? tr('Skip this step', '跳过这步') : tr('Discard', '放弃')}
-          </button>
-          {preview.type === 'log' && !preview.shortcutSaved && preview.items.length === 1 && preview.items[0].kind === 'drink' &&
-            <button className="text" disabled={busy || saving} onClick={() => confirm('preset')}>{labels.preset}</button>}
-        </div>
-      </>}
-    </div>;
-        return <>
-          {turns.slice(0, previewAnchor).map((turn, idx) => renderTurn(turn, idx))}
-          {previewCard}
-          {turns.slice(previewAnchor).map((turn, offset) => renderTurn(turn, previewAnchor + offset))}
-          {pending && <div className="chat-turn"><p className="bubble user-message">{pending}</p><Meta>{tr('Preparing an answer…', '正在处理…')}</Meta></div>}
-        </>;
-      })()}
-    </div>
+          </>}
+        </div>}>
+          <div className="row">
+            <h2>{heading}</h2>
+            {stepMeta.total > 1 && <span className="step-badge">{tr(`Step ${stepMeta.current} of ${stepMeta.total}`, `第 ${stepMeta.current} / ${stepMeta.total} 步`)}</span>}
+          </div>
+          {nextLabel && <small className="next-review">{tr('Next', '下一步')} · {nextLabel} {upcoming.items[0]?.name}</small>}
+      </ChatTurn>}
+    </ChatThread>
 
     <div ref={latest} className="chat-end" />
-    {mode === 'chat' && <form className="chat-composer" onSubmit={e => { e.preventDefault(); void ask(text); }}>
-      {error && <p className="error" role="alert">{error}</p>}
-      {skill ? <>
-        {skill.fields.map(field => <label key={field.id}>{field.label}<input required={field.required} maxLength={200} placeholder={field.placeholder} value={prompts[field.id] ?? ''} onChange={e => setPrompts({ ...prompts, [field.id]: e.target.value })} /></label>)}
-        <button className="primary" disabled={busy || !config.questions}>{tr('Run skill', '运行技能')}</button>
+    <form className={skill ? 'skill-form' : 'chat-composer'} onSubmit={e => { e.preventDefault(); void ask(text); }}>
+      {error && <div className="row error" role="alert"><span>{error}</span>
+        {retry && text.trim() !== retry.question ? <button type="button" className="text" onClick={() => ask(retry.question)}>
+          {tr('Retry last request', '重试上一句')}</button>
+          : retry?.kind && <button type="button" className="text" onClick={() => onManualLog(retry, entry => finishEntry(retry, entry))}>
+            {tr('Log manually', '手动记录')}</button>}
+      </div>}
+      {skill && !config.questions && !busy ? <Meta>{config.loading ? tr('Checking connection…', '正在检查连接…')
+        : tr('Skills are unavailable. Previous answers are shown above.', '技能暂不可用，已有回答仍可查看。')}</Meta> : skill ? <>
+        {skill.fields.map(field => <label key={field.id}>{field.label}{field.required && tr(' (required)', '（必填）')}
+          <input required={field.required} pattern={field.required ? '.*\\S.*' : undefined} maxLength={200}
+            placeholder={field.placeholder} value={prompts[field.id] ?? ''} onChange={e => setPrompts({ ...prompts, [field.id]: e.target.value })} />
+        </label>)}
+        {busy ? <button key="stop" type="button" className="secondary" onClick={stop}>{tr('Stop', '停止')}</button>
+          : <button key="run" type="submit" className="primary" disabled={!config.questions}>{tr('Run skill', '运行技能')}</button>}
       </> : <>
-        {!config.questions && <Meta>{tr('Online AI is unavailable.', '联网问答暂不可用。')}</Meta>}
-        <label className="ask-field"><span className="sr-only">Ask AI</span><textarea ref={inputRef} rows={2} placeholder={preview ? tr('Ask or adjust this preview', '继续问，或说说哪里要改') : hint} maxLength={600} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && text.trim()) {
-            e.preventDefault();
-            void ask(text);
-          }
-        }} /></label>
-        <div className="row">{initial && !preview ? <button type="button" className="text" disabled={busy} onClick={() => {
-          if (items.length === 1) { setEditing(items[0]); setMode('edit'); }
-          else setMode('items');
-        }}>{tr('Edit manually', '手动修改')}</button> : <span />}
-          <button className="primary ai-send" disabled={!ready || busy || saving || !text.trim()}><Send size={17} />{tr('Send', '发送')}</button></div>
+        {!error && !config.questions && !config.loading && <Meta>{tr('Offline. You can still check totals and edit portions.', '离线时仍能查已记数值、调整份量。')}</Meta>}
+        <div className="ask-field" data-waiting={busy}>
+          <AskText inputRef={inputRef} text={text} change={setText} send={() => ask(text)}
+            hint={preview ? tr('Ask or adjust this preview', '继续问，或说说哪里要改') : hint} />
+          <InkLine />
+          {busy ? <button key="stop" type="button" className="primary ai-send" onClick={stop}>
+            <Square size={14} fill="currentColor" /><span className="sr-only">{tr('Stop', '停止')}</span></button>
+            : <button key="send" type="submit" className="primary ai-send" disabled={!ready || config.loading || saving || !text.trim()}>
+              <ArrowUp size={22} /><span className="sr-only">{tr('Send', '发送')}</span></button>}
+        </div>
       </>}
-    </form>}
-    {error && mode !== 'chat' && <p className="error" role="alert">{error}</p>}
+    </form>
   </section>;
 }

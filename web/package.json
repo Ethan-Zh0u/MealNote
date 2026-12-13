@@ -24,7 +24,9 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.9",
+    "jsdom": "^26.1.0",
     "vite": "^7.0.0"
   }
 }

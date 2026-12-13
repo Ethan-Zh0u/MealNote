@@ -1,5 +1,7 @@
 import { api } from './api.js';
-import { deleteRecord, getLocal, recordsFor, saveRecord, setLocal } from './local.js';
+import { mergeMeal, stampMeal } from '../shared/record-sync.js';
+import { mergeChat, mergeSetting, stampProfile } from '../shared/setting-sync.js';
+import { editJournal, getLocal, recordsFor, replaceDraft, sameRecordVersion } from './local.js';
 
 const MAX_CLOUD_RECORD_BYTES = 950_000;
 const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -59,38 +61,109 @@ export async function prepareRecordForCloud(record) {
 export async function pushRecord(record, apiFetch = api) {
   const updatedAt = recordTimestamp(record) || Date.now();
   const prepared = await prepareRecordForCloud({ ...record, updatedAt });
-  await apiFetch(`/records/${encodeURIComponent(record.id)}`, {
+  const result = await apiFetch(`/records/${encodeURIComponent(record.id)}`, {
     method: 'PUT',
     body: { record: prepared, updatedAt },
   });
+  return result?.refresh === true;
 }
 
 export async function pushDelete(id, deletedAt = Date.now(), apiFetch = api) {
-  await apiFetch(`/records/${encodeURIComponent(id)}`, {
+  const result = await apiFetch(`/records/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     body: { deletedAt },
   });
+  return result?.refresh === true;
 }
 
 export async function pushSetting(key, value, updatedAt = Date.now(), apiFetch = api) {
-  await apiFetch(`/settings/${encodeURIComponent(key)}`, {
+  const result = await apiFetch(`/settings/${encodeURIComponent(key)}`, {
     method: 'PUT',
     body: { value, updatedAt },
   });
+  return result?.refresh === true;
 }
 
-export async function markLocalDeleted(account, id, deletedAt = Date.now()) {
-  const existing = (await getLocal(account, DELETED_META_KEY)) ?? {};
-  const next = { ...existing, [id]: Math.max(Number(existing[id] ?? 0), deletedAt) };
-  await setLocal(account, DELETED_META_KEY, next);
-  return deletedAt;
+// A log plus a shortcut is one confirmation. Both writes and draft retirement
+// must commit together, or none should be visible on a retry.
+export function commitEntry(account, row, { expected, draftId, profile } = {}) {
+  return editJournal(account, async journal => {
+    const [current, deleted] = await Promise.all([journal.record(row.id), journal.get(DELETED_META_KEY)]);
+    if (!sameRecordVersion(current, expected) || deleted?.[row.id]) return null;
+    const updatedAt = Math.max(Date.now(), recordTimestamp(current) + 1);
+    const saved = stampMeal(current, { ...row, account, updatedAt });
+    journal.save(saved);
+    const setting = profile ? await storeSetting(journal, 'settings', profile) : null;
+    if (draftId) await replaceDraft(journal, draftId, null);
+    return { entry:saved, setting };
+  });
+}
+
+export async function writeEntry(account, row, expected, draftId) {
+  const result = await commitEntry(account, row, { expected, draftId });
+  return result?.entry ?? null;
+}
+
+export function deleteEntry(account, expected) {
+  return editJournal(account, async journal => {
+    const [current, deleted] = await Promise.all([journal.record(expected.id), journal.get(DELETED_META_KEY)]);
+    if (!sameRecordVersion(current, expected)) return null;
+    const deletedAt = Math.max(Date.now(), recordTimestamp(current) + 1);
+    journal.remove(current.id);
+    journal.set(DELETED_META_KEY, { ...deleted, [current.id]: deletedAt });
+    return deletedAt;
+  });
 }
 
 export async function recordLocalSettingTime(account, key, updatedAt = Date.now()) {
-  const existing = (await getLocal(account, SETTINGS_META_KEY)) ?? {};
-  const next = { ...existing, [key]: updatedAt };
-  await setLocal(account, SETTINGS_META_KEY, next);
-  return updatedAt;
+  return editJournal(account, async journal => {
+    const existing = await journal.get(SETTINGS_META_KEY);
+    journal.set(SETTINGS_META_KEY, { ...existing, [key]: updatedAt });
+    return updatedAt;
+  });
+}
+
+async function storeSetting(journal, key, update) {
+  const [meta, previous] = await Promise.all([journal.get(SETTINGS_META_KEY), journal.get(key)]);
+  const updatedAt = Math.max(Date.now(), Number(meta?.[key] ?? 0) + 1);
+  const proposed = typeof update === 'function' ? update(previous) : update;
+  const value = key === 'settings' ? stampProfile(previous, proposed, updatedAt, meta?.[key])
+    : key.startsWith('chat-') ? mergeChat(previous, proposed) : proposed;
+  journal.set(key, value);
+  journal.set(SETTINGS_META_KEY, { ...meta, [key]: updatedAt });
+  return { value, updatedAt };
+}
+
+export function saveLocalSetting(account, key, update, draftId) {
+  return editJournal(account, async journal => {
+    const result = await storeSetting(journal, key, update);
+    if (draftId) await replaceDraft(journal, draftId, null);
+    return result;
+  });
+}
+
+// Store an independent setting per recipe. Older devices may still send a
+// whole profile. Merge the newer snapshot for each id, including deletions.
+export function mergeRecipes(...lists) {
+  const byId = new Map();
+  for (const recipe of lists.flat()) {
+    if (!recipe?.id) continue;
+    const prior = byId.get(recipe.id);
+    if (!prior || recipe.updatedAt > prior.updatedAt || (recipe.updatedAt === prior.updatedAt && recipe.deleted)) {
+      byId.set(recipe.id, recipe);
+    }
+  }
+  return [...byId.values()].sort((a,b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+}
+
+// The cloud copy may have been resized or dropped to fit the upload. Restore
+// originals only if the version of the photo selection is unchanged.
+function withDevicePhotos(row, local) {
+  if (!local?.photos?.length && !local?.photo) return row;
+  const samePictures = local.itemSync?.pictureId && local.itemSync.root === row.itemSync?.root &&
+    local.itemSync.pictureId === row.itemSync.pictureId;
+  if (!samePictures && (!local.revision || local.revision !== row.revision)) return row;
+  return { ...row, ...(local.photos?.length && { photos:local.photos }), ...(local.photo && { photo:local.photo }) };
 }
 
 export function mergeSyncState({
@@ -104,7 +177,7 @@ export function mergeSyncState({
 }) {
   const localMap = new Map(localRecords.map(r => [r.id, r]));
   const remoteMap = new Map((remote.records ?? []).map(r => [r.id, r]));
-  const remoteDeletedMap = new Map((remote.deleted ?? []).map(d => [d.id, Number(d.deletedAt ?? 0)]));
+  const remoteDeletedMap = new Map((Array.isArray(remote.deleted) ? remote.deleted : []).map(d => [d.id, Number(d.deletedAt ?? 0)]));
 
   const allIds = new Set([...localMap.keys(), ...remoteMap.keys(), ...Object.keys(localDeleted), ...remoteDeletedMap.keys()]);
 
@@ -126,26 +199,32 @@ export function mergeSyncState({
     const maxDel = Math.max(localDel, remoteDel);
     const maxLive = Math.max(localTs, remoteTs);
 
-    if (maxDel > 0 && maxDel >= maxLive) {
+    // A server tombstone is final. A local delete can still lose to a newer
+    // accepted edit, matching the conditional DELETE on the server.
+    if (remoteDel > 0 || (localDel > 0 && localDel >= maxLive)) {
       if (local) recordIdsToDelete.push(id);
       if (localDel > remoteDel) deletesToUpload.push({ id, deletedAt: localDel });
-      if (now - maxDel < TOMBSTONE_TTL_MS) nextDeleted[id] = maxDel;
+      // This merge commits before the network writes. Expiring an unsent
+      // delete here would bring the old record back after a failed upload.
+      if (localDel > remoteDel || now - maxDel < TOMBSTONE_TTL_MS) nextDeleted[id] = maxDel;
       continue;
     }
 
-    if (local && (!remoteRec || localTs > remoteTs)) {
+    const combined = local && remoteRec && mergeMeal(local, remoteRec);
+    if (combined && combined !== local && combined !== remoteRec) {
+      const normalized = withDevicePhotos({ ...combined, account }, local);
+      mergedRecords.push(normalized);
+      recordsToSave.push(normalized);
+      recordsToUpload.push(normalized);
+    } else if (local && (!remoteRec || (localTs > remoteTs && combined !== remoteRec))) {
       const normalized = { ...local, account, updatedAt: localTs || now };
       mergedRecords.push(normalized);
       recordsToUpload.push(normalized);
       if (!local.updatedAt) recordsToSave.push(normalized);
-    } else if (remoteRec && (!local || remoteTs > localTs)) {
-      const keepLocalPhotos = local && local.revision && local.revision === remoteRec.revision && local.photos?.length;
-      const normalized = {
-        ...remoteRec,
-        account,
-        updatedAt: remoteTs,
-        ...(keepLocalPhotos ? { photos: local.photos } : {}),
-      };
+    } else if (remoteRec && (!local || remoteTs > localTs || local.revision !== remoteRec.revision)) {
+      // An equal-time write cannot replace the server's accepted revision.
+      // Adopt it here too, or the two devices will disagree on every sync.
+      const normalized = withDevicePhotos({ ...remoteRec, account, updatedAt:remoteTs }, local);
       mergedRecords.push(normalized);
       recordsToSave.push(normalized);
     } else if (local) {
@@ -160,22 +239,35 @@ export function mergeSyncState({
 
   const localProfileTs = Number(localSettingsMeta.settings ?? 0);
   const remoteProfile = remoteSettings.settings;
-  const remoteProfileTs = Number(remoteProfile?.updatedAt ?? 0);
   const hasLocalProfile = localSettings && typeof localSettings === 'object' && Object.keys(localSettings).length > 0;
 
-  let mergedSettings = localSettings ?? {};
-  if (remoteProfile && (remoteProfileTs > localProfileTs || (!hasLocalProfile && remoteProfileTs > 0))) {
-    mergedSettings = remoteProfile.value ?? {};
-    settingsToSave.settings = { value: mergedSettings, updatedAt: remoteProfileTs };
-    nextSettingsMeta.settings = remoteProfileTs;
-  } else if (hasLocalProfile && (!remoteProfile || localProfileTs > remoteProfileTs)) {
-    const ts = localProfileTs || now;
-    settingsToUpload.push({ key: 'settings', value: localSettings, updatedAt: ts });
-    nextSettingsMeta.settings = ts;
+  const localProfile = hasLocalProfile ? { value:localSettings, updatedAt:localProfileTs || (remoteProfile ? 0 : now) } : null;
+  const merged = mergeSetting('settings', localProfile, remoteProfile);
+  let mergedSettings = merged?.value ?? {};
+  if (merged) {
+    nextSettingsMeta.settings = merged.updatedAt;
+    if (merged !== localProfile) settingsToSave.settings = merged;
+    if (merged !== remoteProfile) settingsToUpload.push({ key:'settings', ...merged });
+  }
+
+  const storedRecipes = Object.entries(remoteSettings).filter(([key, entry]) => key.startsWith('recipe-') &&
+    key === 'recipe-' + entry?.value?.id).map(([,entry]) => entry.value);
+  const recipes = mergeRecipes(storedRecipes, remoteProfile?.value?.supplements, localSettings?.supplements);
+  if (recipes.length) {
+    mergedSettings = { ...mergedSettings, supplements: recipes };
+    settingsToSave.settings = { value: mergedSettings, updatedAt: nextSettingsMeta.settings };
+    for (const recipe of recipes) {
+      const key = 'recipe-' + recipe.id;
+      const stored = remoteSettings[key];
+      if (recipe.updatedAt > (stored?.updatedAt ?? 0) ||
+        (recipe.updatedAt === stored?.updatedAt && recipe.deleted && !stored?.value?.deleted)) {
+        settingsToUpload.push({ key, value: recipe, updatedAt: recipe.updatedAt });
+      }
+    }
   }
 
   for (const [key, entry] of Object.entries(remoteSettings)) {
-    if (key === 'settings') continue;
+    if (!key.startsWith('chat-')) continue;
     const remoteTs = Number(entry?.updatedAt ?? 0);
     const localTs = Number(localSettingsMeta[key] ?? 0);
     if (remoteTs > localTs) {
@@ -198,41 +290,50 @@ export function mergeSyncState({
   };
 }
 
-export async function syncAccount(account, { apiFetch = api } = {}) {
-  const [localRecords, localDeleted, localSettings, localSettingsMeta, remote] = await Promise.all([
-    recordsFor(account),
-    getLocal(account, DELETED_META_KEY),
-    getLocal(account, 'settings'),
-    getLocal(account, SETTINGS_META_KEY),
-    apiFetch('/sync'),
-  ]);
+async function mergeLocalChats(journal, meta, remote, plan) {
+  const keys = Object.keys(meta ?? {}).filter(key => key.startsWith('chat-'));
+  await Promise.all(keys.map(async key => {
+    const local = await journal.get(key);
+    if (!Array.isArray(local?.turns)) return;
+    const cloud = remote?.settings?.[key];
+    const localTs = Number(meta[key]);
+    const remoteTs = Number(cloud?.updatedAt ?? 0);
+    const device = { value:local, updatedAt:localTs };
+    const merged = mergeSetting(key, device, cloud && { ...cloud, updatedAt:remoteTs });
+    if (merged !== device) plan.settingsToSave[key] = merged;
+    if (!cloud || merged.updatedAt > remoteTs) plan.settingsToUpload.push({ key, ...merged });
+    plan.nextSettingsMeta[key] = merged.updatedAt;
+  }));
+}
 
-  const plan = mergeSyncState({
-    account,
-    localRecords: localRecords ?? [],
-    localDeleted: localDeleted ?? {},
-    localSettings: localSettings ?? null,
-    localSettingsMeta: localSettingsMeta ?? {},
-    remote: remote ?? {},
+export async function syncAccount(account, { apiFetch = api, recheck = true } = {}) {
+  // Read the latest device state *after* the network wait. Apply the merge and
+  // its metadata together so an intervening edit or deletion cannot disappear.
+  const remote = await apiFetch('/sync') ?? {};
+  const plan = await editJournal(account, async journal => {
+    const [localRecords, localDeleted, localSettings, localSettingsMeta] = await Promise.all([
+      journal.records(), journal.get(DELETED_META_KEY), journal.get('settings'), journal.get(SETTINGS_META_KEY),
+    ]);
+    const merged = mergeSyncState({ account, localRecords, localDeleted, localSettings, localSettingsMeta, remote });
+    await mergeLocalChats(journal, localSettingsMeta, remote, merged);
+    merged.recordsToSave.forEach(journal.save);
+    merged.recordIdsToDelete.forEach(journal.remove);
+    for (const [key, item] of Object.entries(merged.settingsToSave)) journal.set(key, item.value);
+    journal.set(DELETED_META_KEY, Object.keys(merged.nextDeleted).length ? merged.nextDeleted : null);
+    journal.set(SETTINGS_META_KEY, Object.keys(merged.nextSettingsMeta).length ? merged.nextSettingsMeta : null);
+    return merged;
   });
-
-  await Promise.all([
-    ...plan.recordsToSave.map(rec => saveRecord(rec)),
-    ...plan.recordIdsToDelete.map(id => deleteRecord(account, id)),
-    ...Object.entries(plan.settingsToSave).map(([key, item]) => setLocal(account, key, item.value)),
-    setLocal(account, DELETED_META_KEY, Object.keys(plan.nextDeleted).length ? plan.nextDeleted : null),
-    setLocal(account, SETTINGS_META_KEY, Object.keys(plan.nextSettingsMeta).length ? plan.nextSettingsMeta : null),
-  ]);
-
   const uploads = [
     ...plan.recordsToUpload.map(rec => pushRecord(rec, apiFetch)),
     ...plan.deletesToUpload.map(item => pushDelete(item.id, item.deletedAt, apiFetch)),
     ...plan.settingsToUpload.map(item => pushSetting(item.key, item.value, item.updatedAt, apiFetch)),
   ];
-  await Promise.all(uploads);
+  const results = await Promise.all(uploads);
+  if (results.some(result => result === true)) {
+    if (!recheck) throw new Error('Sync changed during upload. Retry to get the latest journal.');
+    return syncAccount(account, { apiFetch, recheck:false });
+  }
 
-  return {
-    records: plan.mergedRecords,
-    settings: plan.mergedSettings,
-  };
+  const [records, settings] = await Promise.all([recordsFor(account), getLocal(account, 'settings')]);
+  return { records, settings: settings ?? {} };
 }

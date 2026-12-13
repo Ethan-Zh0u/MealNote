@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMealAI } from '../server/deepseek.js';
-import { resolveAction } from '../shared/journal-context.js';
 import { intake } from '../shared/nutrition.js';
-import { askCases, caseContext, expectedProposal, scenarioSource } from './fixtures/ask-ai-cases.js';
+import { askCases, caseContext, caseProposals, expectedProposal, scenarioSource } from './fixtures/ask-ai-cases.js';
 
 const examples = {
   F01: [{ name: '米饭', served: 150 }, { name: '水煮蛋', served: 100 }],
@@ -56,14 +55,27 @@ function simulatedUpstream(testCase, requests) {
 
 const proposalAmounts = { F05: 100, M02: 60, M05: 150, B06: 400, B07: 200, B11: 200, W01: 300, W04: 300, S03: 1, S05: 1, S07: 2 };
 
+test('the evaluation resolves every operation and does not report an invalid multi-step reply as a partial success',async()=>{
+  const context=caseContext(askCases.find(entry=>entry.id==='D01'));
+  const water=ml=>({action:{type:'water',ml}});
+  const pair={operations:[water(200),water(300)]};
+  const steps=await caseProposals(pair,context);
+  assert.deepEqual(steps.map(step=>step.items[0].consumed),[200,300]);
+  const [combined]=await caseProposals({...pair,combine:true},context);
+  assert.deepEqual(combined.items.map(item=>item.consumed),[200,300]);
+  assert.deepEqual(await caseProposals({operations:[water(200),{change:{id:'missing',kind:'amount',value:300}}]},context),[]);
+});
+
 for (const testCase of askCases) {
   test(`Ask AI ${testCase.id} ${testCase.question}`, async () => {
     const requests = [];
     const ai = createMealAI({ key: 'fixture-only', fetcher: simulatedUpstream(testCase, requests) });
-    const { ask, settings, byId } = caseContext(testCase);
+    const context = caseContext(testCase);
+    const { ask } = context;
     const reply = await ai.ask({ ...ask, spend() {} });
-    const preview = await resolveAction(reply, byId, (kind, note) =>
-      ai.estimate({ kind, note, source: 'text', lang: ask.lang }), settings, ask.lang);
+    const [preview, ...extra] = await caseProposals(reply, context, (kind, note) =>
+      ai.estimate({ kind, note, source:'text', lang:ask.lang }));
+    assert.equal(extra.length,0,'unexpected extra operation');
     const { route, product, think } = testCase.classification;
     const proposalType = expectedProposal(testCase);
     assert.equal(preview?.type, proposalType);

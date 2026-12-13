@@ -117,6 +117,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
   more = 4, review = false, disabled = false }) {
   const { tr } = useI18n();
   const video = useRef(null);
+  const viewfinder = useRef(null);
   const stream = useRef(null);
   const mounted = useRef(false);
   const flashTimer = useRef(0);
@@ -171,7 +172,21 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
     setLive(false);
     const ticket = generation.current;
     const hide = () => { if (document.hidden) setCamera(false); };
-    const onKey = e => { if (e.key === 'Escape') closeCamera(); };
+    const dialog = viewfinder.current;
+    const exit = dialog?.querySelector('[data-camera-back]');
+    exit?.focus({ preventScroll: true });
+    const onKey = e => {
+      // Use the current button handler. The first angle may have been
+      // captured since this media stream opened.
+      if (e.key === 'Escape') { e.preventDefault(); exit?.click(); return; }
+      if (e.key !== 'Tab' || !dialog) return;
+      const controls = dialog.querySelectorAll('button:enabled,input:enabled');
+      const first = controls[0], last = controls[controls.length - 1];
+      if (!dialog.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus({ preventScroll: true });
+      }
+    };
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('keydown', onKey);
     async function start() {
@@ -276,11 +291,11 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
       multiple={more - photos.length > 1} onChange={files} disabled={busy || disabled} />
   </label>;
   return <section className="capture" aria-label={tr('Capture and select photos', '拍照和选图')}>
-    {!review && camera && <div role="dialog" aria-modal="true" className="viewfinder" aria-label={tr('Camera', '相机')}>
+    {!review && camera && <div role="dialog" aria-modal="true" ref={viewfinder} className="viewfinder" aria-label={tr('Camera', '相机')}>
       <video ref={video} className={live ? 'live' : ''} autoPlay playsInline muted onPlaying={markLive} onResize={markLive} />
       {flashing && <div className="shutter-flash" aria-hidden="true" />}
       <div className="camera-head">
-        <button type="button" className="icon" aria-label={tr('Close camera', '关闭相机')} onClick={closeCamera}><X /></button>
+        <button type="button" className="icon" data-camera-back="" aria-label={tr('Close camera', '关闭相机')} onClick={closeCamera}><X /></button>
         <div className="camera-prompt">
           {mode === 'overhead' && photos.length === 1 && <span className="camera-step-ok"><Check size={14} />{tr('Shot 1 saved (1/2)', '第 1 张已拍好（1/2）')}</span>}
           <p role="status">{status || (live ? angle : tr('Opening camera…', '正在打开相机…'))}</p>
@@ -334,7 +349,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
         <label>{tr('Horizontal', '左右')}<input type="range" min="0" max="1" step="0.01" value={x} onChange={e => setX(+e.target.value)} /></label>
         <label>{tr('Vertical', '上下')}<input type="range" min="0" max="1" step="0.01" value={y} onChange={e => setY(+e.target.value)} /></label>
       </div>
-      <div className="chips"><button type="button" onClick={applyCrop}>{tr('Apply crop', '使用裁剪')}</button><button type="button" onClick={() => rotate(crop)}>{tr('Rotate', '旋转')}</button><button type="button" onClick={() => setCrop(null)}>{tr('Cancel', '取消')}</button>
+      <div className="chips"><button type="button" onClick={applyCrop}>{tr('Apply crop', '使用裁剪')}</button><button type="button" onClick={() => rotate(crop)}>{tr('Rotate', '旋转')}</button><button data-camera-back="" type="button" onClick={() => setCrop(null)}>{tr('Cancel', '取消')}</button>
         {photos[crop].original && <button type="button" onClick={() => {
           onChange(photos.map((photo, i) => i === crop ? { ...photo, data: photo.original, original: undefined } : photo)); setCrop(null);
         }}>{tr('Reset', '恢复原图')}</button>}</div>

@@ -1,3 +1,4 @@
+import { detectSupplement } from './supplements.js';
 import { drinks } from './catalog.js';
 import { validAmount } from './nutrition.js';
 
@@ -48,16 +49,16 @@ const categoryPatterns = [
   ['cold_brew', /冷萃|\bcold\s*brew\b/i],
   ['espresso', /浓缩咖啡|意式浓缩|\bespresso\b/i],
   ['americano', /美式|黑咖啡|\bamericano\b|\bblack\s+coffee\b/i],
-  ['latte', /拿铁|\blatte\b/i],
   ['boba_milk_tea', /珍珠奶茶|波波牛乳|黑糖波波|烤黑糖|波霸奶茶|黑糖珍珠|\b(?:boba|bubble|pearl)\s*(?:milk\s*)?tea\b/i],
   ['light_milk_tea', /轻乳茶|伯牙绝弦|原叶鲜奶茶|鲜奶茶|茉莉奶绿|桂花乌龙轻乳|幽兰拿铁|\blight\s+milk\s+tea\b/i],
+  ['latte', /拿铁|\blatte\b/i],
   ['milk_tea', /奶茶|牛乳茶|奶盖茶|\bmilk\s*tea\b/i],
   ['lemon_tea', /柠檬茶|手打柠檬|\blemon\s*tea\b/i],
   ['fruit_tea', /水果茶|果茶|多肉葡萄|多肉芒芒|杨枝甘露|芝芝莓莓|芝芝桃桃|满杯橙|霸气橙子|\bfruit\s*tea\b/i],
   ['unsweetened_tea', /无糖.*(?:乌龙|绿茶|红茶|茉莉|普洱|大红袍|茶)|东方树叶|三得利.*无糖|\bunsweetened\s+(?:iced\s+)?tea\b/i],
   ['plain_tea', /(?:红茶|绿茶|乌龙茶|茉莉花茶|普洱茶|清茶)|\b(?:black|green|oolong|jasmine)\s+tea\b/i],
   ['zero_cola', /(?:无糖|零度|零糖|0糖|纤维).*(?:可乐|雪碧|汽水|生可乐)|(?:可乐|雪碧|生可乐).*(?:无糖|零度|零糖)|\b(?:pepsi\s+zero|coke\s+zero|diet\s+coke|diet\s+pepsi|zero[\s-]*sugar\s+(?:cola|soda|sprite))\b/i],
-  ['cola', /可乐|雪碧|芬达|碳酸饮料|汽水|\b(?:cola|coke|pepsi|sprite|fanta|soda)\b/i],
+  ['cola', /可乐|雪碧|芬达|碳酸饮料|汽水|\b(?:cola|coke|pepsi|sprite|fanta|soda(?!\s+water))\b/i],
   ['sparkling_water', /气泡水|苏打水|元气森林|\b(?:sparkling|seltzer|soda)\s+water\b/i],
   ['energy_drink', /能量饮料|功能饮料|红牛|东鹏|魔爪|战马|\b(?:energy\s+drink|red\s*bull|monster\s+energy)\b/i],
   ['sports_drink', /运动饮料|电解质水|宝矿力|脉动|佳得乐|外星人电解质|\b(?:sports?\s+drink|electrolyte\s+(?:water|drink)|gatorade|pocari)\b/i],
@@ -79,6 +80,10 @@ const milkZhMap = {
   'Skim milk': '脱脂奶',
   'Coconut milk': '椰乳',
 };
+
+export function estimatedShots(recipe, volume) {
+  return recipe.shots == null ? null : volume >= 550 ? Math.max(recipe.shots, 3) : recipe.shots;
+}
 
 // Same recipe reference and rounding as DrinkNutritionEstimate in the iPhone journal.
 export function drinkNutrition(original, volume, shots, sugar, milk) {
@@ -114,7 +119,7 @@ export function drinkNutrition(original, volume, shots, sugar, milk) {
 
 export function inferDrinkCategory(text = '') {
   const source = String(text ?? '').trim();
-  if (!source) return null;
+  if (!source || detectSupplement(source)) return null;
   for (const [key, pattern] of categoryPatterns) {
     if (pattern.test(source)) return key;
   }
@@ -211,8 +216,7 @@ export function buildCategoryDrinkEstimate({
     : defaultDrinkVolume(key, size, combined);
   const chosenSugar = sugarSetting || inferDrinkSugar(combined, base.sugarSetting || '');
   const chosenMilk = milk || inferDrinkMilk(combined, base.milk || '');
-  const chosenShots = validAmount(shots) ? shots
-    : base.shots != null ? (volInfo.volume >= 550 ? Math.max(base.shots, 3) : base.shots) : null;
+  const chosenShots = validAmount(shots) ? shots : estimatedShots(base, volInfo.volume);
   const nutrition = drinkNutrition(base, volInfo.volume, chosenShots, chosenSugar, chosenMilk);
   const baseLabel = lang === 'zh' ? base.nameZh : base.name;
   const sizeLabel = (() => {

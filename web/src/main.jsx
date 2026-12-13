@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Eye, EyeOff } from 'lucide-react';
 import { api } from './api.js';
 import { LanguageProvider, useI18n } from './i18n.js';
 import { Journal } from './Journal.jsx';
+import { clearReview } from './reviewRecovery.js';
 import plate from './assets/plate.png';
 import './style.css';
+import './water.css';
 
 const values = form => ({ username: form.get('username'), password: form.get('password'), invite: form.get('invite') });
 const authChannel = 'BroadcastChannel' in window ? new BroadcastChannel('fittwin-journal-auth') : null;
@@ -26,12 +29,14 @@ function device(value) {
 function Login({ onLogin }) {
   const { lang, toggleLang, tr } = useI18n();
   const [register, setRegister] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [inviteRequired, setInviteRequired] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { api('/auth/config').then(config => setInviteRequired(config.inviteRequired)).catch(() => {}); }, []);
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     setError('');
     setBusy(true);
     try {
@@ -51,12 +56,23 @@ function Login({ onLogin }) {
     <h1>{tr('FitTwin Food Journal', 'FitTwin 餐记')}</h1>
     <form className="sheet" onSubmit={submit}>
       <h2>{register ? tr('Create account', '创建账号') : tr('Sign in', '登录')}</h2>
-      <label>{tr('Username', '用户名')}<input name="username" autoComplete="username" autoCapitalize="none" minLength={3} maxLength={40} required /></label>
-      <label>{tr('Password', '密码')}<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required /></label>
+      <label>{tr('Username', '用户名')}<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+        minLength={3} maxLength={40} required aria-describedby={register ? 'username-format' : undefined} />
+        {register && <small id="username-format">{tr('3–40 letters, digits, hyphens or underscores.', '用 3–40 个英文字母、数字、短横线或下划线。')}</small>}
+      </label>
+      <div className="password-field">
+        <label htmlFor="journal-password">{tr('Password', '密码')}{register && <small>{tr('8–128 characters', '8–128 个字符')}</small>}</label>
+        <input id="journal-password" name="password" type={visible ? 'text' : 'password'}
+          autoComplete={register ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required />
+        <button type="button" className="icon" onClick={() => setVisible(open => !open)}
+          aria-label={visible ? tr('Hide password', '隐藏密码') : tr('Show password', '显示密码')}>
+          {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
       {register && inviteRequired && <label>{tr('Team invite code', '组内邀请码')}<input name="invite" type="password" required /></label>}
       {error && <p role="alert" className="error">{error}</p>}
-      <button className="primary" disabled={busy}>{register ? tr('Create account', '创建账号') : tr('Sign in', '登录')}</button>
-      <button className="text" type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); }}>
+      <button className="primary" disabled={busy}>{busy ? tr('Please wait…', '请稍候…') : register ? tr('Create account', '创建账号') : tr('Sign in', '登录')}</button>
+      <button className="text" type="button" disabled={busy} onClick={() => { setRegister(!register); setVisible(false); setError(''); }}>
         {register ? tr('Already have an account? Sign in', '已有账号，去登录') : tr('Create account', '创建账号')}
       </button>
     </form>
@@ -93,7 +109,7 @@ function App() {
     void check();
     function sync() { void check(); }
     function disconnected() { setOffline(true); }
-    function signedOut() { setAccount(null); void check(); }
+    function signedOut() { clearReview(); setAccount(null); void check(); }
     authChannel?.addEventListener('message', signedOut);
     window.addEventListener('online', sync);
     window.addEventListener('offline', disconnected);
@@ -104,6 +120,7 @@ function App() {
     };
   }, []);
   async function signOut() {
+    clearReview();
     try { localStorage.setItem(logoutKey, '1'); } catch { /* The server can still clear the cookie. */ }
     device(null);
     history.replaceState(null, '', '/');

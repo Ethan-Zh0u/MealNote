@@ -1,113 +1,107 @@
 import React, { useId } from 'react';
+import { ChevronRight, Check } from 'lucide-react';
 import { useI18n } from './i18n.js';
 import { number } from './ui.jsx';
+import { localDay } from './local.js';
 
+// Small line drawings use the same white paper and dark contour as the
+// capture guide. At this scale the shoulder and cap distinguish the bottles.
 const vessels = {
   250: {
-    glass: 'M7 13L27 13L23 38L11 38Z',
-    fill: 'M8.28 21L25.72 21L23 38L11 38Z',
-    line: [8.28, 21, 25.72, 21],
+    outline: 'M8 21q18-2 36 0l-4.5 35q-.5 3-3 3h-21q-2.5 0-3-3Z',
+    detail: 'M9 23q17 2 34 0M13 55q13 1 26 0',
+    level: 33,
   },
   500: {
-    glass: 'M6 5L28 5L24 38L10 38Z',
-    fill: 'M6.97 13L27.03 13L24 38L10 38Z',
-    line: [6.97, 13, 27.03, 13],
+    outline: 'M11 9q15-2 30 0l-3 47q-.2 3-3 3H17q-2.8 0-3-3Z',
+    detail: 'M12 11q14 2 28 0M15 55q11 1 22 0',
+    level: 21,
   },
   550: {
-    bottle: 'M13 9V12Q9 15 9 19V37Q9 40 12 40H22Q25 40 25 37V19Q25 15 21 12V9Z',
-    cap: [12, 5, 10, 4],
-    fillY: 22,
-    fillX: [9, 25],
+    outline: 'M20 14v4c0 3-7 5-7 13v23q0 6 6 6h14q6 0 6-6V31c0-8-7-10-7-13v-4Z',
+    detail: 'M13 31h26M13 48h26M21 16h10M23 9v3m6-3v3',
+    cap: [18.5,6,15,8],
+    level: 26,
   },
   1500: {
-    bottle: 'M13 5V8Q5 11 5 15V37Q5 40 8 40H26Q29 40 29 37V15Q29 11 21 8V5Z',
-    cap: [12, 1, 10, 4],
-    fillY: 18,
-    fillX: [5, 29],
-    ribY: 31,
+    outline: 'M19 12v4c0 2-12 5-12 14v23q0 7 7 7h24q7 0 7-7V30c0-9-12-12-12-14v-4Z',
+    detail: 'M20 15h12M23 7v3m6-3v3M8 35q18 2 36 0M8 44q18 2 36 0M8 53q18 2 36 0',
+    cap: [17,4,18,8],
+    level: 24,
   },
 };
 
-/** Hand-drawn cup or bottle icon matching the preset volume. */
-export function VesselIcon({ volume }) {
-  const clipId = useId();
-  const spec = vessels[volume] ?? vessels[250];
-  return <svg className="vessel-svg" viewBox="0 0 34 44" aria-hidden="true">
-    {spec.glass ? <>
-      <path className="vessel-water" d={spec.fill} />
-      <path className="vessel-outline" d={spec.glass} />
-      <line className="vessel-meniscus" x1={spec.line[0]} y1={spec.line[1]} x2={spec.line[2]} y2={spec.line[3]} />
-    </> : <>
-      <defs><clipPath id={clipId}><path d={spec.bottle} /></clipPath></defs>
-      <g clipPath={`url(#${clipId})`}>
-        <rect className="vessel-water" x={spec.fillX[0]} y={spec.fillY} width={spec.fillX[1] - spec.fillX[0]} height={40 - spec.fillY} />
-        <line className="vessel-meniscus" x1={spec.fillX[0]} y1={spec.fillY} x2={spec.fillX[1]} y2={spec.fillY} />
+export function VesselIcon({ volume, active }) {
+  const id = useId();
+  const { outline, detail, cap, level } = vessels[volume] ?? vessels[250];
+  return <svg className="vessel-svg" viewBox="0 0 52 66" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+    <defs><clipPath id={id}><path d={outline}/></clipPath></defs>
+    <path fill="white" stroke="none" d={outline}/>
+    <g clipPath={'url(#'+id+')'}>
+      <g key={active} className={active ? 'vessel-picked' : undefined}>
+        <path className="water-level" d={'M4 '+level+'q11-2 22 0t22 0V63H4'}/>
+        <path className="water-line" d={'M4 '+level+'q11-2 22 0t22 0'}/>
       </g>
-      <path className="vessel-outline" d={spec.bottle} />
-      <rect className="vessel-outline" x={spec.cap[0]} y={spec.cap[1]} width={spec.cap[2]} height={spec.cap[3]} rx="0.8" />
-      {spec.ribY && <line className="vessel-outline" x1={spec.fillX[0] + 4} y1={spec.ribY} x2={spec.fillX[1] - 4} y2={spec.ribY} />}
-    </>}
+    </g>
+    <path d={outline}/>
+    {cap && <rect x={cap[0]} y={cap[1]} width={cap[2]} height={cap[3]} rx="1.6" fill="white"/>}
+    <path d={detail} strokeWidth="1.15"/>
   </svg>;
 }
 
-const bottlePath = 'M53 24V34Q24 44 24 66V180Q24 194 38 194H94Q108 194 108 180V66Q108 44 79 34V24Z';
-const fillSpan = 128; // 194 (floor) - 66 (shoulder)
-const ticks = [0.25, 0.5, 0.75, 1];
-const sparkleRays = [[18, 58, 10, 52], [16, 70, 8, 70], [114, 58, 122, 52], [116, 70, 124, 70]];
+const bottle = 'M50 24v8C50 39 28 41 28 59v79q0 13 13 13h46q13 0 13-13V59c0-18-22-20-22-27v-8Z';
 
-/** Water bottle fill indicator with pour feedback and goal prompt. */
-export function WaterBottleProgress({ volume, goal, pour, onSetGoal }) {
-  const { tr } = useI18n();
-  const clipId = useId();
-  const hasGoal = goal > 0;
-  const fraction = hasGoal ? Math.min(1, Math.max(0, (volume ?? 0) / goal)) : 0;
-  const pct = Math.round(fraction * 100);
-  const reached = hasGoal && (volume ?? 0) >= goal;
-  const shift = (1 - fraction) * fillSpan;
-
-  return <div className="water-bottle-card" role={hasGoal ? 'region' : undefined}
-    aria-label={hasGoal ? tr(`Daily water bottle, ${pct}% of goal`, `当日饮水瓶，已达成 ${pct}%`) : undefined}>
-    <div className="water-bottle-wrap">
-      <svg className="water-bottle-svg" viewBox="0 0 132 206" aria-hidden="true">
-        <defs><clipPath id={clipId}><path d={bottlePath} /></clipPath></defs>
-        <path className="bottle-body" d={bottlePath} />
-        <g clipPath={`url(#${clipId})`}>
-          <g className="bottle-level" style={{ transform: `translateY(${shift}px)` }}>
-            <rect className="bottle-water" x="22" y="66" width="88" height="132" />
-            {fraction > 0.002 && <line className="bottle-meniscus" x1="24" y1="66" x2="108" y2="66" />}
-          </g>
-          {pour && hasGoal && <g key={pour.id} className="bottle-pour">
-            <line className="bottle-stream" x1="66" y1="34" x2="66" y2={Math.max(48, 66 + shift)} />
-            {[56, 70, 84].filter(cy => cy <= 62 + shift).map((cy, index) =>
-              <ellipse key={cy} className="bottle-drop" cx={index % 2 === 0 ? 61.5 : 70.5} cy={cy} rx="2.2" ry="2.8" />)}
-          </g>}
+function WaterBottle({ level, scaled, event }) {
+  const id = useId();
+  const surface = 155 - level * 97;
+  return <svg className="water-bottle" viewBox="0 0 128 164" strokeLinecap="round" strokeLinejoin="round"
+    fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <defs><clipPath id={id}><path d={bottle}/></clipPath></defs>
+    <path fill="white" stroke="none" d={bottle}/>
+    <g clipPath={'url(#'+id+')'}>
+      <g className="bottle-level" style={{ transform: 'translate(64px, '+surface+'px)' }}>
+        <g key={event?.key} className={event ? 'water-surface moving' : 'water-surface'}>
+          <path className="water-level" d="M-45 0Q-22-4 0 0T45 0V118H-45Z"/>
+          <path className="water-line" d="M-45 0Q-22-4 0 0T45 0"/>
+          {event && <path className="water-ripple" pathLength="1" d="M-22 7q9-1.6 18 0m7 0 4 .5"/>}
         </g>
-        {ticks.map(mark => {
-          const y = 194 - fillSpan * mark;
-          const length = mark === 0.5 || mark === 1 ? 11 : 7;
-          return <line key={mark} className="bottle-tick" x1={104 - length} y1={y} x2="104" y2={y} />;
-        })}
-        <path className="bottle-outline" d={bottlePath} />
-        <rect className="bottle-cap" x="51" y="10" width="30" height="14" rx="3" />
-        <line className="bottle-grip" x1="62" y1="13" x2="62" y2="21" />
-        <line className="bottle-grip" x1="70" y1="13" x2="70" y2="21" />
-        {reached && sparkleRays.map(([x1, y1, x2, y2], index) =>
-          <line key={index} className="bottle-sparkle" x1={x1} y1={y1} x2={x2} y2={y2} />)}
-      </svg>
-      {pour && hasGoal && <span key={pour.id} className="pour-badge">+{number(pour.added)} mL</span>}
+      </g>
+    </g>
+    <path d={bottle}/>
+    <path d="M50 29h28m-28 5h28M35 60q0-7 7-11M35 66v3" strokeWidth="1.15"/>
+    <rect x="46.5" y="10" width="35" height="14" rx="2.8" fill="white"/>
+    <path d="M53 14v6m7-6v6m8-6v6m7-6v6" strokeWidth="1.35"/>
+    {scaled && Array.from({length:7},(_,i)=><path key={i} strokeWidth={i%2 ? 1.05 : 1.45}
+      d={'M94 '+(58+i*11.625)+'h-'+(i%2 ? 4 : 10)}/>)}
+  </svg>;
+}
+
+export function WaterOverview({ day, summary, plain, drinks, goal, event, setGoal }) {
+  const { tr } = useI18n();
+  const unknown = summary.value == null;
+  const partial = summary.known < summary.total;
+  const shown = summary.value;
+  const fraction = goal > 0 && !unknown ? Math.min(1, shown / goal) : 0;
+  const percent = fraction >= 1 ? 100 : Math.min(99, Math.round(fraction * 100));
+  const title = day && day !== localDay() ? day : tr('Today’s fluids', '今日饮水');
+  const total = unknown ? tr('Volume unknown', '水量未知') : number(summary.value) + ' mL';
+  return <div className="water-overview">
+    <WaterBottle level={goal > 0 ? fraction : shown > 0 ? .58 : 0} scaled={goal > 0} event={event}/>
+    <div className="water-copy">
+      <span>{title}{partial && !unknown && tr(' · Known', ' · 已知')}</span>
+      <strong aria-hidden="true" className={unknown ? 'volume-missing' : ''}>
+        {unknown ? total : <>{number(shown)} <small>mL</small></>}
+      </strong>
+      <span className="sr-only" role="status" aria-live="polite">{title} {total}</span>
+      <button type="button" onClick={setGoal}>
+        {goal > 0 ? <>{fraction >= 1 && <Check size={15}/>}{tr('Goal','目标')} {number(goal)} mL{!unknown && ' · ' + percent + '%'}</> : tr('Set goal', '设置目标')}
+        <ChevronRight size={15}/>
+      </button>
     </div>
-    <div className="water-bottle-copy">
-      {hasGoal ? <>
-        <strong className={reached ? 'reached' : undefined}>{pct}%</strong>
-        <span>{reached ? tr('Daily goal reached', '已达成当日目标') : tr('Daily bottle progress', '当日水瓶进度')}</span>
-        <small>{reached
-          ? `${number(volume)} / ${number(goal)} mL`
-          : tr(`${number(Math.max(0, goal - (volume ?? 0)))} mL left`, `还差 ${number(Math.max(0, goal - (volume ?? 0)))} mL`)}</small>
-      </> : <>
-        <span>{tr('No daily water goal yet', '尚未设置每日饮水目标')}</span>
-        <small>{tr('Set a goal to light up bottle progress.', '设置后可点亮水瓶进度与百分比。')}</small>
-        <button className="secondary" type="button" onClick={onSetGoal}>{tr('Set goal', '设置目标')}</button>
-      </>}
+    <div className="water-split">
+      <span>{tr('Water', '白水')} <b>{number(plain)} mL</b></span>
+      <span>{tr('Drinks', '饮品')} <b>{drinks == null ? tr('Unknown', '未知') : number(drinks) + ' mL'}</b></span>
     </div>
   </div>;
 }

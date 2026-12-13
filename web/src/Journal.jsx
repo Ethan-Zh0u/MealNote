@@ -1,195 +1,198 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Camera, ChevronRight, Coffee, Droplet, LogOut, ScanLine, Sparkles, Utensils } from 'lucide-react';
+import { CalendarDays, Camera, ChevronRight, Droplet, Image, PencilLine, ScanLine, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { api, notificationSubscription } from './api.js';
-import { localizeSkill, nutrientUnit, useI18n } from './i18n.js';
-import { deleteRecord, getLocal, localDay, recordsFor, saveRecord, setLocal } from './local.js';
-import { markLocalDeleted, pushDelete, pushRecord, pushSetting, recordLocalSettingTime, syncAccount } from './sync.js';
-import { amountUnit, intake, recordItems, summarize } from '../shared/nutrition.js';
+import { nutrientUnit, useI18n } from './i18n.js';
+import { draftsFor, editJournal, entryTime, getLocal, localDay, recordPhotos, recordsFor, replaceDraft, sameRecordVersion } from './local.js';
+import { commitEntry, deleteEntry, pushDelete, pushRecord, pushSetting, saveLocalSetting, syncAccount } from './sync.js';
+import { intake, recordItems, summarize } from '../shared/nutrition.js';
+import { putRecipe, recipesFor, readyRecipe } from '../shared/supplements.js';
+import { withShortcutIds } from '../shared/setting-sync.js';
 import { dailyAdvice } from '../shared/advice.js';
-import { DailyOverview, NutrientChart } from './DailyPlan.jsx';
-import { drinkPreset, mealName, revisedRecord, waterItem } from '../shared/journal-context.js';
+import { EntryDetails } from './EntryDetails.jsx';
+import { LogIcon, QuickEntry, QuickRepeat } from './QuickEntry.jsx';
+import { DailyOverview } from './DailyPlan.jsx';
+import { drinkPreset, mealName, waterItem } from '../shared/journal-context.js';
+import { applyUpdates } from '../shared/conversation.js';
+import { newestMealFirst, validJournalDay } from '../shared/journal-date.js';
+import { readReview, unsavedReview, useReviewRecovery } from './reviewRecovery.js';
 import { Conversation } from './Conversation.jsx';
 import { RecordEditor } from './RecordEditor.jsx';
-import { builtInSkills, Drinks, PendingDrink, Skills, Supplement, WaterLog } from './JournalTools.jsx';
-import { Amount, AskEntry, Disclosure, ItemEnergy, Meta, number, portionText, PortionRuler, Sources, SupplementAmounts, time, Top, useCalibrated } from './ui.jsx';
+import { blankItem } from './CatalogPicker.jsx';
+import { builtInSkills, DrinkLibrary, DrinkShortcuts, DrinkSources, PendingDrink, Skills, Supplement, SupplementShelf } from './JournalTools.jsx';
+import { WaterLog, WaterEdit } from './WaterLog.jsx';
+import { useJournalNavigation } from './useJournalNavigation.js';
+import { JournalSettings } from './JournalSettings.jsx';
+import { AskEntry, Disclosure, Meta, number, portionText, time, Top, useCalibrated } from './ui.jsx';
 import plate from './assets/plate.png';
 import grip from './assets/grip.png';
 
-const cardMetrics = ['protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium', 'caffeine'];
-const dayLabel = (day, lang) => new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const dayLabel = (day, lang, short = false) => new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-GB', {
+  weekday: short ? undefined : 'short', day: 'numeric', month: 'short',
+  year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric',
+})
   .format(new Date(day + 'T12:00:00'));
+
+const journalDate = value => validJournalDay(value, localDay());
+
+// Recheck on wake as a mobile browser can suspend the midnight timer.
+function useLocalToday() {
+  const [today, setToday] = useState(() => localDay());
+  useEffect(() => {
+    let timer;
+    const check = () => {
+      clearTimeout(timer);
+      const now = new Date();
+      setToday(localDay(now));
+      const midnight = new Date(now);
+      midnight.setHours(24,0,0,100);
+      timer = setTimeout(check, midnight - now);
+    };
+    check();
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, []);
+  return today;
+}
 
 function Week({ day, entries, select }) {
   const { lang, tr } = useI18n();
   const today = localDay();
-  const start = new Date(day + 'T12:00:00');
-  start.setDate(start.getDate() - start.getDay());
+  const start = new Date(today + 'T12:00:00');
+  start.setDate(start.getDate() - 6);
+  if (day < localDay(start)) {
+    start.setTime(new Date(day + 'T12:00:00').getTime());
+    start.setDate(start.getDate() - 3);
+  }
   const weekdays = lang === 'zh' ? ['日', '一', '二', '三', '四', '五', '六'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  return <div className="week" aria-label={tr('Weekly records', '本周记录')}>
-    {weekdays.map((label, i) => {
+  return <div className="week" role="group" aria-label={tr('Seven-day journal', '七天记录')}>
+    {weekdays.map((_, i) => {
       const date = new Date(start);
       date.setDate(start.getDate() + i);
       const key = localDay(date);
-      return <button key={key} aria-label={key} aria-pressed={day === key} aria-current={key === today ? 'date' : undefined} disabled={key > today} onClick={() => select(key)}>
-        <span>{label}</span><strong>{date.getDate()}</strong><span className={entries.some(record => record.day === key && !record.pending) ? 'record-mark filled' : 'record-mark'} />
+      const logged = entries.some(record => record.day === key && !record.pending);
+      return <button key={key} data-date={key}
+        aria-pressed={day === key} aria-current={key === today ? 'date' : undefined} disabled={key > today} onClick={() => select(key)}>
+        <span>{weekdays[date.getDay()]}</span><strong>{date.getDate()}</strong>
+        <span className={'record-mark' + (logged ? ' filled' : '')} />
+        <span className="sr-only">{date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { month:'long', year:'numeric' })}
+          {logged && tr(' · Entries logged', ' · 有记录')}</span>
       </button>;
     })}
   </div>;
 }
 
-function Daily({ day, rows, showAdvice, showNutrition, openWater, goal, weight }) {
-  const { lang, tr } = useI18n();
-  const summary = summarize(rows);
-  const hasPartial = cardMetrics.some(key => summary[key].known > 0 && summary[key].known < summary[key].total);
-  const foodCount = rows.filter(record => recordItems(record).some(item => ['food', 'supplement'].includes(item.kind))).length;
-  const drinkCount = rows.filter(record => recordItems(record).some(item => item.kind === 'drink')).length;
-  const kcal = useCalibrated(summary.kcal.total ? summary.kcal.value : null);
-  return <>
-    <section className="energy">
-      <Meta>{tr('Recorded energy', '已记录热量')}</Meta>
-      <div className="energy-figure"><strong className={kcal == null ? 'is-empty' : undefined}>{number(kcal)}</strong><span>{nutrientUnit('kcal', lang)}</span></div>
-      <svg className="energy-stroke" viewBox="0 0 120 8" preserveAspectRatio="none" aria-hidden="true">
-        <path pathLength="1" d="M2 5.5C24 1.5 44 6.5 66 4S104 1.8 118 3.6" />
-      </svg>
-      <div className="energy-meta">
-        <span>{tr(`${foodCount} food · ${drinkCount} drink`, `${foodCount} 笔食物 · ${drinkCount} 笔饮品`)}</span>
-      </div>
-    </section>
-    <section className="nutrition-card">
-      <button className="row nutrition-title" onClick={showNutrition}>
-        <h3>{tr('Daily nutrition', '每日营养摄入')}</h3><span>{tr('Details', '详情')} <ChevronRight size={16} /></span>
-      </button>
-      <NutrientChart total={summary} metrics={cardMetrics} weight={weight} />
-      {hasPartial && <Meta>{tr('* Totals reflect known values only.', '* 仅合计已知数值。')}</Meta>}
-      <div className="daily-advice">
-        <div className="daily-advice-copy">
-          <strong>{day === localDay() ? tr('Today’s advice', '今日建议') : tr('Daily advice', '当日建议')}</strong>
-          <p>{dailyAdvice(summary, weight, goal, lang)[0]}</p>
-        </div>
-        <AskEntry compact onClick={showAdvice} capabilities={[
-          tr('Next meal', '下餐建议'),
-          tr('What-if', '假设推演'),
-          tr('Log by chat', '对话记餐'),
-        ]}>
-          {tr('Ask what to eat, plan training meals, or log by text.', '问下餐吃什么、练后怎么配，或直接说吃了什么。')}
-        </AskEntry>
-      </div>
-    </section>
-    <section className="water-card">
-      <div className="row"><h3>{tr('Water', '饮水')}</h3><button className="text" onClick={openWater}>{tr('View log', '查看记录')} <ChevronRight size={15} /></button></div>
-      <div className="row"><span><Droplet size={17} /> {number(summary.fluid.value)} mL</span>{goal > 0 && <Meta>{tr(`Goal ${number(goal)} mL`, `目标 ${number(goal)} mL`)}</Meta>}</div>
-      {goal > 0 && <progress aria-label={tr('Water progress', '饮水进度')} value={summary.fluid.value ?? 0} max={goal} />}
-    </section>
-  </>;
+function DayValue({ value, unit, label, open }) {
+  const shown = useCalibrated(value.known ? value.value : null);
+  return <button className="day-value" onClick={open}>
+    <span>{label}</span>
+    <span className="value-line"><strong>{number(shown)}{value.known > 0 && value.known < value.total && '*'}</strong>
+      <small>{unit}</small></span>
+  </button>;
 }
 
-function Caffeine({ rows, close, ask }) {
+function Daily({ day, rows, showNutrition, openWater, goal, weight }) {
+  const { lang, tr } = useI18n();
+  const summary = summarize(rows);
+  const suggestion = dailyAdvice(summary, weight, goal, lang, { specificOnly: true })[0];
+  const hasPartial = ['kcal', 'protein', 'fluid'].some(key => summary[key].known > 0 && summary[key].known < summary[key].total);
+  return <section className="day-summary">
+    <button className="row nutrition-title" onClick={showNutrition}>
+      <h2>{day === localDay() ? tr('Today so far', '今日摄入') : tr('Daily totals', '当日摄入')}</h2>
+      <span>{tr('Nutrition', '营养详情')} <ChevronRight size={16} /></span>
+    </button>
+    <div className="day-values">
+      <DayValue value={summary.kcal} label={tr('Calories', '热量')} unit={nutrientUnit('kcal', lang)} open={showNutrition} />
+      <DayValue value={summary.protein} label={tr('Protein', '蛋白质')} unit="g" open={showNutrition} />
+      <DayValue value={summary.fluid} label={tr('Fluids', '饮水')} unit="mL" open={openWater} />
+    </div>
+    {hasPartial && <Meta>{tr('* Only known values are included.', '* 只合计了有数据的项目。')}</Meta>}
+    {goal > 0 && <button className="day-water row" onClick={openWater}>
+      <Droplet size={16} /><progress aria-label={tr('Water progress', '饮水进度')} value={summary.fluid.value ?? 0} max={goal} />
+      <span>{tr('Goal ', '目标 ')}{number(goal)} mL</span>
+    </button>}
+    {suggestion && <button className="day-advice" onClick={showNutrition}>
+      <Sparkles size={17} /><span>{suggestion}</span><ChevronRight size={16} />
+    </button>}
+  </section>;
+}
+
+function Caffeine({ rows, day, close, ask, open, localOnly }) {
   const { tr } = useI18n();
   const total = summarize(rows);
-  const byCaffeine = rows.flatMap(record => recordItems(record).map(item => ({ name: item.name, amount: intake(item).caffeine })))
+  const byCaffeine = rows.flatMap(record => recordItems(record).map(item => ({ record, name: item.name, amount: intake(item).caffeine })))
     .filter(item => item.amount != null && item.amount > 0);
   return <section className="screen">
     <Top title={tr('Caffeine', '咖啡因')} back={close} />
-      <h3>{tr(`Recorded ${total.caffeine.known ? number(total.caffeine.value) : '—'} mg`, `已记录 ${total.caffeine.known ? number(total.caffeine.value) : '—'} mg`)}</h3>
-      {byCaffeine.map((item, i) => <div className="row" key={i}><span>{item.name}</span><span>{number(item.amount)} mg</span></div>)}
+    <div className="row"><h2>{day}</h2><small>{tr('Caffeine from logged items', '已记咖啡因')}</small></div>
+    <div className="energy-figure"><strong>{number(total.caffeine.known ? total.caffeine.value : null)}</strong><span>mg</span></div>
+    <div>{byCaffeine.map(({name, record, amount}, i) => <button type="button" className="caffeine-entry row" key={i} onClick={() => open(record)}>
+      <span>{name}<small>{time(record)}</small></span><span>{number(amount)} mg<ChevronRight size={16} /></span></button>)}</div>
+    {total.caffeine.known < total.caffeine.total && <Meta>{tr('Items without caffeine data are excluded.', '未填写咖啡因的项目没有计入。')}</Meta>}
       <Meta>{tr('The U.S. FDA cites 400 mg/day as a general reference for most healthy adults. Sensitivity, medications, and health conditions vary by person.', '美国 FDA 给多数健康成年人的一般参考值是一天 400 mg。个体敏感度、药物和健康状况会影响适用范围。')}</Meta>
       <a href="https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much" target="_blank" rel="noreferrer">{tr('FDA caffeine overview', 'FDA 咖啡因说明')}</a>
-    <AskEntry onClick={ask} capabilities={[
-      tr('Caffeine check', '查咖啡因'),
-      tr('Next drink', '下一杯建议'),
-    ]}>{tr('Return to Ask AI to check caffeine and pick your next drink.', '回到 Ask AI，问问今天的咖啡因和下一杯怎么选。')}</AskEntry>
+    <AskEntry onClick={ask}>{localOnly ? tr('Check a day’s caffeine or water.', '查当天的咖啡因或饮水量。')
+      : tr('Ask what to drink next.', '问问下一杯怎么选。')}</AskEntry>
   </section>;
 }
 
-function Food({ back, open, ask }) {
+function FoodSources({ open, ask }) {
   const { tr } = useI18n();
-  return <section className="screen">
-    <Top title={tr('Log food', '记食物')} back={back} />
-    <div className="columns">
-      <button className="primary" onClick={() => open('capture', 'food')}><Camera size={20} />{tr('Take photo', '拍食物')}</button>
-      <button className="secondary" onClick={() => open('label', 'food')}><ScanLine size={20} />{tr('Scan label', '拍营养表')}</button>
+  return <>
+    <AskEntry onClick={ask}>{tr('Describe a meal or ask about it.', '说说吃了什么，或问问这餐的营养。')}</AskEntry>
+    <div className="entry-methods">
+      <button type="button" onClick={() => open('capture', 'food')}><Camera />{tr('Take photo', '拍食物')}</button>
+      <button type="button" onClick={() => open('label', 'food')}><ScanLine />{tr('Scan label', '拍营养表')}</button>
+      <button type="button" onClick={() => open('evidence', 'both')}><Image />{tr('Photo or order', '相册与订单')}</button>
     </div>
-    <AskEntry onClick={ask} capabilities={[
-      tr('Log by text', '文字记餐'),
-      tr('Estimate nutrition', '估算热量营养'),
-      tr('Meal advice', '搭配建议'),
-    ]}>{tr('Describe what you ate to log it, or ask about your meal.', '说说吃了什么直接记录，或问问这餐怎么搭配。')}</AskEntry>
-    <div className="row drink-links">
-      <button className="text" onClick={() => open('evidence', 'both')}>{tr('Photos & orders', '相册与订单')}</button>
-      <button className="text" onClick={() => open('manual', 'food')}>{tr('Food list & manual entry', '食物库与手动记录')}</button>
-    </div>
-  </section>;
+  </>;
 }
 
-function Details({ record, close, edit, ask, remove, skills }) {
+function PendingList({ entries, day, open }) {
   const { lang, tr } = useI18n();
-  const [menu, setMenu] = useState(false);
-  const photo = record.photos?.[0]?.data ?? record.photo;
-  const total = summarize([record]);
-  return <section className="screen conversation">
-    <Top title={record.kind === 'drink' ? tr('Drink details', '饮品详情') : tr('Meal details', '餐食详情')} back={close}
-      action={<button className="text" aria-label={tr('Meal options', '餐食选项')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{tr('Options', '选项')}</button>} />
-    {menu && <div className="stack menu">
-      <button onClick={edit}>{tr('Edit name, time, photo, or note', '修改名称、时间、照片或备注')}</button>
-      <button onClick={() => ask(null, true)}>{tr('Portion & label', '份量与标签')}</button>
-      <button className="text" onClick={remove}>{tr('Delete this entry', '删除这笔记录')}</button>
-    </div>}
-    <header className="detail-head">
-      <h2 className="detail-name">{record.name}</h2>
-      <Meta>{record.day} {time(record.created)}</Meta>
-    </header>
-    {photo && <img className="meal-preview" src={photo} alt={record.name} />}
-    <div className="detail-energy">
-      <Meta>{tr('Recorded energy', '已记录热量')}</Meta>
-      <div className="energy-figure"><strong className={total.kcal.total ? undefined : 'is-empty'}>{total.kcal.total ? number(total.kcal.value) : '—'}</strong><span>{nutrientUnit('kcal', lang)}</span></div>
-    </div>
-    {recordItems(record).map(item => <div className="record-edit-row stack" key={item.id}>
-      <div className="row"><span>{item.name}</span>{!(item.served > 0) && <span>{portionText(item)}</span>}</div>
-      <PortionRuler served={item.served} original={item.original?.served ?? null} consumed={item.consumed} unit={amountUnit(item)} />
-      {(total.kcal.total > 1 || item.fallbackLabel) && <ItemEnergy item={item} />}
-      {item.kind === 'supplement' && <SupplementAmounts item={item} />}
-      {item.referenceRecipe && <Meta>{tr('Recommended order', '官网推荐点单')} · {item.referenceRecipe}</Meta>}
-      <Sources links={item.sources} />
-      {item.label && <Meta>{tr(`Nutrition label · per 100 ${item.label.basis}`, `包装标签 · 每 100 ${item.label.basis}`)}</Meta>}
-    </div>)}
-    {record.note && <p className="note">{record.note}</p>}
-    <Disclosure title={tr('Meal breakdown', '餐食明细')}>
-      {recordItems(record).filter(item => item.original).map(item => <p key={item.id}>{tr(`Original estimate ${item.original.name} · ${number(item.original.served)} ${amountUnit(item)}`, `原始估算 ${item.original.name} · ${number(item.original.served)} ${amountUnit(item)}`)}</p>)}
-      {(record.portionHistory ?? []).map((update, i) => <p key={i}>{time(update.when)} · {update.name} · {portionText({ ...update, consumed: update.amount })}</p>)}
-      {(record.conversation ?? []).filter(turn => turn.saved).map(turn => <p key={turn.id}>{turn.answer}</p>)}
-      <div className="chips">{skills.map(raw => {
-        const skill = localizeSkill(raw, lang);
-        return <button className="skill-chip" key={skill.id} onClick={() => ask(raw)}><Sparkles size={14} aria-hidden="true" />{skill.name}</button>;
-      })}</div>
-    </Disclosure>
-    <div className="chat-composer">
-      <AskEntry onClick={() => ask()} capabilities={record.kind === 'drink'
-        ? [tr('Edit portion', '改份量'), tr('Save shortcut', '存为常用'), tr('Ask & skills', '问答与技能')]
-        : [tr('Edit portion', '改份量'), tr('Fix item', '更正食物'), tr('Ask & skills', '问答与技能')]}>{record.kind === 'drink'
-        ? tr('Say “I drank half”, save a shortcut or ask about this drink.', '说「我只喝了半杯」、存为常用，或问这杯的营养。')
-        : tr('Say “I ate half” to change the portion, or ask about this meal.', '说「我只吃了一半」改份量，也可以问这餐的营养。')}</AskEntry>
-    </div>
+  if (!entries.length) return null;
+  const row = record => <button key={record.id} className="pending-row" onClick={() => open(record)}>
+    <span>{record.name}</span>
+    <time dateTime={record.day}>{record.day === day ? time(record) : dayLabel(record.day,lang,true)}</time>
+    <ChevronRight size={18} />
+  </button>;
+  return <section className="pending-strip">
+    <h2>{tr('Pending drinks', '待确认饮品')}</h2>
+    {entries.slice(0, 2).map(row)}
+    {entries.length > 2 && <Disclosure title={tr('More pending drinks', '更多待确认饮品') + ' · ' + (entries.length - 2)}>
+      {entries.slice(2).map(row)}
+    </Disclosure>}
   </section>;
 }
 
-function WaterEdit({ record, close, save, remove, ask }) {
-  const { tr } = useI18n();
-  const [clock, setClock] = useState(new Date(record.created).toTimeString().slice(0, 5));
-  const current = recordItems(record)[0];
-  const [ml, setMl] = useState(current.consumed ?? '');
-  const [error, setError] = useState('');
-  return <section className="screen">
-    <Top title={tr('Edit water', '修改饮水')} back={close} />
-    <AskEntry onClick={ask} capabilities={[
-      tr('Adjust volume', '对话改水量'),
-      tr('Hydration Q&A', '饮水建议'),
-    ]}>{tr('Change the amount or ask about hydration.', '说说新水量，或问问今天的饮水安排。')}</AskEntry>
-    <Amount label={tr('Volume (mL)', '水量 (mL)')} value={ml} onChange={setMl} />
-    <label>{tr('Time', '时间')}<input type="time" value={clock} onChange={event => setClock(event.target.value)} /></label>
-    <div className="chips"><button className="primary" disabled={!ml || Number(ml) <= 0 || Number(ml) > 100000 || !clock || new Date(record.day + 'T' + clock).getTime() > Date.now()} onClick={() =>
-      save({ ...record, created: new Date(record.day + 'T' + clock).getTime(), items: [{ ...current, served: Number(ml), consumed: Number(ml) }] }).catch(issue => setError(issue.message))}>{tr('Save', '保存')}</button>
-      <button className="text" onClick={remove}>{tr('Delete water entry', '删除这笔白水')}</button></div>
-    {error && <p role="alert" className="error">{error}</p>}
+function DraftList({ drafts, resume, discard }) {
+  const { lang, tr } = useI18n();
+  function row({ data, savedAt, ...entry }) {
+    const name = data.title || data.selection?.name || data.items?.[0]?.name || data.filter || data.note ||
+      (entry.kind === 'drink' ? tr('Drink', '饮品') : tr('Food', '食物'));
+    const label = data.stage === 'result' ? tr('Resume unsaved estimate', '继续未保存的估算')
+      : data.stage === 'manual' || data.stage === 'evidence' ? tr('Resume draft', '继续编辑草稿')
+        : tr('Resume draft capture', '继续上次拍摄');
+    return <div className="draft-line" key={entry.id}>
+      <button className="text" onClick={() => resume({ ...entry, draft: data })}>
+        {data.photos?.length ? <Camera size={17} /> : <PencilLine size={17} />}{label}
+      </button>
+      <small>{entry.day && entry.day !== localDay() && dayLabel(entry.day, lang) + ' · '}{name}</small>
+      <button className="text" aria-label={tr('Delete draft', '删除草稿') + ' ' + name} onClick={() => {
+        if (window.confirm(tr('Delete this draft?', '删除这份草稿？'))) discard(entry);
+      }}><Trash2 size={16}/></button>
+    </div>;
+  }
+  if (!drafts.length) return null;
+  return <section className="local-drafts">
+    {row(drafts[0])}
+    {drafts.length > 1 && <Disclosure title={tr('More drafts', '其他草稿') + ' · ' + (drafts.length - 1)}>
+      {drafts.slice(1).map(row)}
+    </Disclosure>}
   </section>;
 }
 
@@ -198,123 +201,300 @@ export function Journal({ account, signOut, offline }) {
   const params = new URLSearchParams(location.search);
   const requestedDay = params.get('day');
   const initialPending = useRef(params.get('drink'));
-  const [day, setDay] = useState(/^\d{4}-\d{2}-\d{2}$/.test(requestedDay) && requestedDay <= localDay() ? requestedDay : localDay());
+  const today = useLocalToday();
+  const [recovered] = useState(() => readReview(account, today));
+  const priorDay = useRef(today);
+  const [day, setDay] = useState(() => journalDate(requestedDay) ? requestedDay : recovered?.viewDay ?? today);
+  const [localReady, setLocalReady] = useState(false);
   const [records, setRecords] = useState([]);
   const [settings, setSettings] = useState({});
-  const [draft, setDraft] = useState(null);
+  const [drafts, setDrafts] = useState([]);
+  // Never sync unfinished confirmation steps as messages or journal entries.
+  const [askDrafts, setAskDrafts] = useState(() => recovered
+    ? { [recovered.viewDay + '/day']: { preview:recovered.preview, previewQueue:recovered.previewQueue, stepMeta:recovered.stepMeta } } : {});
+  const homeKey = day + '/day';
+  const homeDraft = askDrafts[homeKey];
   const [pages, setPages] = useState([]);
-  const [config, setConfig] = useState({});
+  useReviewRecovery(account, day, !pages.some(page => page.draftKey === homeKey),
+    homeDraft?.preview, homeDraft?.previewQueue, homeDraft?.stepMeta?.current);
+  useEffect(() => {
+    if (priorDay.current === today) return;
+    const wasToday = day === priorDay.current;
+    priorDay.current = today;
+    if (wasToday && !pages.length && !homeDraft) selectDate(today);
+  }, [today, day, pages.length, homeDraft]);
+  const rememberPosition = useJournalNavigation(pages);
+  const [config, setConfig] = useState(null);
   const [notice, setNotice] = useState('');
   const [install, setInstall] = useState(null);
-  const [installHelp, setInstallHelp] = useState(false);
   const [syncState, setSyncState] = useState('idle');
-  const syncing = useRef(false);
+  const syncing = useRef(null);
+  const syncAgain = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      syncing.current?.abort();
+      syncing.current = null;
+    };
+  }, []);
   const lastSyncedAt = useRef(0);
   const push = useCallback(page => {
+    rememberPosition();
+    setNotice('');
     if (page.type === 'settings' && !offline) api('/config').then(setConfig).catch(() => {});
-    setPages(current => [...current, { ...page, key: crypto.randomUUID() }]);
-  }, [offline]);
+    const next = { ...page, key: crypto.randomUUID() };
+    setPages(current => [...current, next]);
+  }, [offline, rememberPosition]);
   const close = useCallback(() => setPages(current => current.slice(0, -1)), []);
   const accountRecords = useRef(records);
   const normalizeEntries = useCallback(entries => entries.map(entry => ({
     ...entry, items: recordItems(entry).map((item, i) => ({ ...item, id: item.id ?? `${entry.id}-${i}` })),
   })), []);
+  // Another tab can update IndexedDB while an editor is open. Keep the user's
+  // inputs on screen, then read the actual entries when leaving that screen.
+  const refreshOnLeave = useRef(false);
+  useEffect(() => {
+    if (!refreshOnLeave.current) return;
+    const before = accountRecords.current;
+    let active = true;
+    recordsFor(account).then(entries => {
+      if (!active || accountRecords.current !== before) return;
+      refreshOnLeave.current = false;
+      accountRecords.current = normalizeEntries(entries);
+      setRecords(accountRecords.current);
+    }).catch(() => {
+      if (active) setNotice(tr('Could not refresh the journal. Try again.', '日记未能刷新，请重试。'));
+    });
+    return () => { active = false; };
+  }, [account, normalizeEntries, pages, tr]);
   const runSync = useCallback(async () => {
-    if (offline || syncing.current) return;
-    syncing.current = true;
+    if (offline || !mounted.current) return;
+    if (syncing.current) {
+      syncAgain.current = true;
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    syncing.current = controller;
     setSyncState('syncing');
     try {
-      const merged = await syncAccount(account);
+      let merged;
+      do {
+        syncAgain.current = false;
+        merged = await syncAccount(account, { apiFetch:(path,options) => api(path, { ...options, signal }) });
+        if (signal.aborted) return;
+      } while (syncAgain.current);
       const restored = normalizeEntries(merged.records);
       accountRecords.current = restored;
       setRecords(restored);
-      setSettings(merged.settings ?? {});
+      setSettings(withShortcutIds(merged.settings) ?? {});
       lastSyncedAt.current = Date.now();
       setSyncState('synced');
     } catch {
-      setSyncState('error');
+      if (!signal.aborted) setSyncState('error');
     } finally {
-      syncing.current = false;
+      if (syncing.current === controller) syncing.current = null;
     }
   }, [account, normalizeEntries, offline]);
-  const rows = records.filter(record => record.day === day).sort((a, b) => b.created - a.created);
-  const todayCaffeine = summarize(records.filter(record => record.day === localDay())).caffeine;
-  const signedConfig = offline ? {} : config;
+  const rows = records.filter(record => record.day === day).sort(newestMealFirst);
+  const signedConfig = offline ? {} : config ?? { loading: true };
+  const localOnly = !signedConfig.questions && !signedConfig.loading;
   const skills = [...builtInSkills, ...(settings.skills ?? [])];
 
   useEffect(() => {
     let live = true;
-    Promise.all([recordsFor(account), getLocal(account, 'settings'), getLocal(account, 'draft')]).then(([entries, profile, pendingDraft]) => {
+    if (location.search) window.history.replaceState(window.history.state, '', '/');
+    Promise.all([recordsFor(account), getLocal(account, 'settings'), draftsFor(account)]).then(([entries, profile, pendingDrafts]) => {
       if (!live) return;
       const restored = normalizeEntries(entries);
       accountRecords.current = restored;
-      setRecords(restored); setSettings(profile ?? {}); setDraft(pendingDraft ?? null);
-      const current = entries.find(record => record.id === initialPending.current && record.pending);
-      if (current) push({ type: 'pending', id: current.id });
-      else if (initialPending.current) setNotice(tr('This pending drink was already handled or saved on another device.', '这条待确认饮品已处理，或保存在另一台设备。'));
-      initialPending.current = null;
-      if (location.search) history.replaceState(null, '', '/');
-      if (!offline) void runSync();
-    }).catch(() => { if (live) setNotice(tr('Could not open the local journal.', '无法打开本机日记。')); });
+      if (recovered) {
+        const remaining = unsavedReview(recovered,restored);
+        setAskDrafts(remaining ? { [recovered.viewDay + '/day']:remaining } : {});
+      }
+      setRecords(restored); setSettings(withShortcutIds(profile) ?? {}); setDrafts(pendingDrafts);
+    }).catch(() => { if (live) setNotice(tr('Could not open the local journal.', '无法打开本机日记。')); })
+      .finally(() => { if (live) setLocalReady(true); });
     const capture = event => { event.preventDefault(); setInstall(event); };
     window.addEventListener('beforeinstallprompt', capture);
     return () => { live = false; window.removeEventListener('beforeinstallprompt', capture); };
   }, [account]);
   useEffect(() => {
-    if (!offline) {
-      api('/config').then(setConfig).catch(() => {});
-      void runSync();
+    if (!offline) api('/config').then(setConfig).catch(() => setConfig({}));
+  }, [offline]);
+  useEffect(() => {
+    if (localReady && !offline) void runSync();
+  }, [localReady, offline, runSync]);
+  // A reminder may refer to an entry logged on another device. Wait for
+  // initial sync before declaring it missing. Never displace an open editor.
+  useEffect(() => {
+    if (!localReady || !initialPending.current) return;
+    const next = records.find(row => row.id === initialPending.current);
+    if (!next && !offline && ['idle', 'syncing'].includes(syncState)) return;
+    initialPending.current = null;
+    if (next && !pages.length) {
+      if (journalDate(next.day)) setDay(next.day);
+      push({ type: next.pending ? 'pending' : 'details', id: next.id });
+    } else if (!next) {
+      setNotice(offline || syncState === 'error'
+        ? tr('Drink not found on this device. Reconnect to sync.', '本机没有这杯饮品，联网同步后可以再查看。')
+        : tr('This drink is no longer in the journal.', '日记里已没有这杯饮品。'));
     }
-  }, [offline, runSync]);
+  }, [localReady, records, syncState, offline, pages, push, tr]);
   useEffect(() => {
     function onVisible() {
-      if (document.visibilityState === 'visible' && !offline && Date.now() - lastSyncedAt.current > 15_000) {
+      if (localReady && document.visibilityState === 'visible' && !offline && Date.now() - lastSyncedAt.current > 15_000) {
         void runSync();
       }
     }
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [offline, runSync]);
-  useEffect(() => { window.scrollTo(0, 0); }, [pages.length]);
+  }, [localReady, offline, runSync]);
 
-  async function changeSettings(next) {
-    const updatedAt = Date.now();
-    await Promise.all([setLocal(account, 'settings', next), recordLocalSettingTime(account, 'settings', updatedAt)]);
+  function clearDraft(id) {
+    setDrafts(list => list.filter(item => item.id !== id));
+    rememberAsk('preview/' + id, {});
+  }
+  function uploadSetting(key, value, updatedAt) {
+    if (offline) return;
+    void pushSetting(key,value,updatedAt).then(refresh=>{
+      if (refresh) return runSync();
+    }).catch(()=>setSyncState('error'));
+  }
+  function applySetting({ value, updatedAt }) {
+    setSettings(value);
+    uploadSetting('settings', value, updatedAt);
+  }
+  async function changeSettings(next, draftId) {
+    const result = await saveLocalSetting(account, 'settings', stored => {
+      const current = withShortcutIds(stored) ?? settings;
+      const patch = typeof next === 'function' ? next(current)
+        : Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== settings[key]));
+      return { ...current, ...patch };
+    }, draftId);
+    if (draftId) clearDraft(draftId);
+    applySetting(result);
+  }
+  async function updateSkill(before, next) {
+    const id = (before ?? next).id;
+    await changeSettings(current => {
+      const list = current.skills ?? [];
+      const live = list.find(item => item.id === id);
+      if (JSON.stringify(live) !== JSON.stringify(before)) {
+        throw new Error(tr('This skill changed. Reopen the library to review it.', '技能有变动，请重新打开技能库核对。'));
+      }
+      const others = list.filter(item => item.id !== id);
+      return { skills: next ? [...others, next] : others };
+    });
+  }
+  async function saveRecipe(kind, recipe, expected) {
+    const next = await editJournal(account, async journal => {
+      const latest = withShortcutIds(await journal.get('settings')) ?? settings;
+      if (expected && JSON.stringify(recipesFor(latest,kind).find(r => r.id === expected.id)) !== JSON.stringify(expected)) {
+        throw new Error(tr('This recipe changed. Reopen it to review the latest version.', '配方有变动，请重新打开后核对。'));
+      }
+      const next = putRecipe(latest, kind, recipe);
+      journal.set('settings', next);
+      return next;
+    });
     setSettings(next);
-    if (!offline) void pushSetting('settings', next, updatedAt).catch(() => setSyncState('error'));
+    const saved = next.supplements[0];
+    uploadSetting('recipe-' + saved.id, saved, saved.updatedAt);
+    return saved;
   }
   async function changeDraft(next, entry) {
-    const payload = next && { ...entry, day: entry.day ?? day, data: next };
-    await setLocal(account, 'draft', payload);
-    setDraft(payload);
+    const payload = next && { ...entry, day: entry.day ?? day, data: next, savedAt: Date.now() };
+    await editJournal(account, journal => replaceDraft(journal, entry.id, payload));
+    if (!payload) rememberAsk('preview/' + entry.id, {});
+    setDrafts(list => [...(payload ? [payload] : []), ...list.filter(item => item.id !== entry.id)]);
   }
-  async function persist(record) {
-    const next = { ...record, account, day: record.day ?? day, updatedAt: Date.now() };
-    await saveRecord(next);
+  function showSavedRecipe(saved) {
+    setPages(current => current.map(p => p.type === 'sports' && p.kind === saved.kind
+      ? { ...p, savedRecipeId: saved.id, savedAt: saved.updatedAt } : p));
+  }
+  async function persist(record, expected, draftId, shortcut) {
+    const profile = shortcut && (stored => {
+      const current = withShortcutIds(stored) ?? settings;
+      return shortcut.kind === 'drink'
+        ? withDrink(current, shortcut)
+        : putRecipe(current, shortcut.kind, shortcut);
+    });
+    const result = await commitEntry(account, {
+      ...record, day: record.day ?? day, revision: record.revision ?? crypto.randomUUID(),
+    }, { expected, draftId, profile });
+    if (!result) {
+      refreshOnLeave.current = true;
+      throw new Error(tr('The entry changed. Reopen it before saving.', '这条记录有变动，请重新打开后核对。'));
+    }
+    const { entry:next, setting } = result;
+    if (setting) {
+      applySetting(setting);
+      if (shortcut.kind !== 'drink') {
+        const saved = setting.value.supplements[0];
+        showSavedRecipe(saved);
+        uploadSetting('recipe-' + saved.id, saved, saved.updatedAt);
+      }
+    }
+    if (draftId) clearDraft(draftId);
+    if (expected?.pending && !next.pending && next.day !== day) {
+      setNotice(tr(`Logged ${next.name} on ${next.day}.`, `已将「${next.name}」记入 ${next.day}。`));
+    }
     accountRecords.current = [...accountRecords.current.filter(value => value.id !== next.id), next];
     setRecords(accountRecords.current);
-    if (!offline) void pushRecord(next).catch(() => setSyncState('error'));
+    if (!offline) void pushRecord(next).then(refresh => {
+      if (refresh && accountRecords.current.some(row => row.id === next.id && row.updatedAt === next.updatedAt)) {
+        return runSync();
+      }
+    }).catch(() => setSyncState('error'));
+    return next;
   }
   async function forget(record, confirm = true) {
     if (confirm && !window.confirm(record.pending ? tr('Delete this pending drink?', '删除这条待确认饮品？') : tr('Delete this entry?', '删除这笔记录？'))) return false;
-    try {
-      const deletedAt = Date.now();
-      await Promise.all([deleteRecord(account, record.id), markLocalDeleted(account, record.id, deletedAt)]);
-      accountRecords.current = accountRecords.current.filter(value => value.id !== record.id);
-      setRecords(accountRecords.current);
-      if (!offline) void pushDelete(record.id, deletedAt).catch(() => setSyncState('error'));
-      if (record.pending && config.pushKey) await cancelPush(record).catch(() => {});
-      return true;
-    } catch { setNotice(tr('Could not delete entry. Try again.', '记录未删除，请重试。')); return false; }
+    let deletedAt;
+    try { deletedAt = await deleteEntry(account, record); }
+    catch { throw new Error(tr('Could not delete entry. Try again.', '记录未删除，请重试。')); }
+    if (!deletedAt) {
+      refreshOnLeave.current = true;
+      throw new Error(tr('The entry changed. Reopen it before deleting.', '这条记录有变动，请重新打开后核对。'));
+    }
+    accountRecords.current = accountRecords.current.filter(value => value.id !== record.id);
+    setRecords(accountRecords.current);
+    if (!offline) void pushDelete(record.id, deletedAt).then(async refresh=>{
+      if (refresh) {
+        await runSync();
+        if (accountRecords.current.some(row=>row.id===record.id)) {
+          setNotice(tr('Another device edited this entry. The newer version was kept.', '另一台设备更新了这条记录，已保留较新的版本。'));
+        }
+      } else if (record.pending && signedConfig.pushKey) await cancelPush(record);
+    }).catch(() => setSyncState('error'));
+    return true;
   }
   async function water(volume, note = '') {
     const id = crypto.randomUUID();
     const item = waterItem(volume, lang);
-    await persist({ id, kind: 'water', name: item.name, day, created: logTime(), note, items: [item] });
+    return persist({ id, kind: 'water', revision: crypto.randomUUID(), name: item.name, day, created: entryTime(day), note, items: [item] });
   }
-  function selectDate(value) { if (value && value <= localDay()) setDay(value); }
+  async function undoLog(row) {
+    if (!await forget(row, false)) throw new Error(tr('Couldn’t undo this entry. Check the journal.', '撤销失败，请核对日记。'));
+  }
+  function selectDate(value) { if (journalDate(value)) { setDay(value); setNotice(''); } }
   function editor(path, kind, extras = {}) {
     push({ type: 'editor', entry: { path, kind, id: crypto.randomUUID(), day, ...extras } });
+  }
+  function openHomeEntry(type) {
+    const previous = pages.at(-2);
+    if ((type === 'water' && previous?.type === 'water') ||
+        (type === 'drinks' && previous?.entry?.path === 'manual' && previous.entry.kind === 'drink')) {
+      close();
+      return;
+    }
+    if (type === 'food' || type === 'drinks') editor('manual', type === 'food' ? 'food' : 'drink');
+    else push({ type });
+  }
+  function openSupplement(kind, preferredId) {
+    push({ type: 'sports', kind, savedRecipeId: preferredId });
   }
   function showRecord(record) {
     push({ type: record.pending ? 'pending' : record.kind === 'water' ? 'water-edit' : 'details', id: record.id });
@@ -324,245 +504,289 @@ export function Journal({ account, signOut, offline }) {
     const result = await api(`/reminders/${record.id}`, { method: 'PUT', body: { date: record.day, subscription } });
     const current = accountRecords.current.find(value => value.id === record.id);
     if (!current?.pending) { await cancelPush(record); return; }
-    await persist({ ...current, remindAt: result.due });
+    await persist({ ...current, remindAt: result.due }, current);
   }
   async function cancelPush(record) {
     await api(`/reminders/${record.id}`, { method: 'DELETE' });
   }
-  function askFrom(view, showChart = false) { push({ type: 'ask', view, showChart }); }
-  function logTime() {
-    return new Date(day + 'T' + new Date().toTimeString().slice(0, 8)).getTime();
+  function askFrom(view, { question = '', template = '', topic } = {}) {
+    const draftKey = day + '/' + (topic ?? view);
+    push({ type: 'ask', view, initialQuestion: question, template: localOnly ? '' : template, draftKey, day });
   }
-  async function logItems(items) {
-    const copies = items.map(item => ({ ...item, id: crypto.randomUUID() }));
-    await persist({ id: crypto.randomUUID(), items: copies, day, created: logTime(),
-      kind: items.length === 1 ? items[0].kind : 'both',
-      name: mealName(items, { lang }) });
+  function askAbout(record, skill) {
+    const draftKey = !skill ? 'entry/' + record.id : undefined;
+    push({ type: 'ask', id: record.id, skill, draftKey });
   }
-  function logDrink(tag) { return logItems([drinkPreset(tag)]); }
-  async function editItem(before, item) {
-    const latest = accountRecords.current.find(row => row.id === before.id);
-    const next = latest?.revision === before.revision && latest && revisedRecord(latest, item);
-    if (!next) throw new Error(tr('The entry changed. Check it again before saving.', '这条记录有变动，请重新核对后保存。'));
-    await persist(next);
-  }
-  async function remember(item) {
-    const tag = drinkPreset(item);
-    const others = (settings.tags ?? []).filter(t => t.name !== tag.name || t.served !== tag.served);
-    await changeSettings({ ...settings, tags: [tag, ...others] });
-  }
-  async function updateTag(oldId, nextTag) {
-    await changeSettings({
-      ...settings,
-      tags: (settings.tags ?? []).map(t => (t.id === oldId ? { ...nextTag, id: oldId } : t)),
+  function rememberAsk(key, value) {
+    setAskDrafts(all => {
+      if (!all[key] && !value.text && !value.preview) return all;
+      const next = { ...all };
+      if (value.text || value.preview) next[key] = value;
+      else delete next[key];
+      return next;
     });
   }
-  async function removeTag(tag) {
-    if (!window.confirm(tr(`Remove the shortcut for ${tag.name}?`, `移除「${tag.name}」快捷按钮？`))) return;
-    await changeSettings({ ...settings, tags: settings.tags.filter(t => t.id !== tag.id) });
+  async function logItems(items, entryDay = day, shortcut, period, sourceTurn) {
+    const copies = items.map(item => ({ ...item, id: crypto.randomUUID() }));
+    // Replayed reviews share a step ID. Devices answering the same question
+    // share a prompt ID. Deliberately repeating a meal gets a new ID.
+    const id = typeof sourceTurn === 'string' && /^[a-f0-9-]{36}$/i.test(sourceTurn)
+      ? 'ask-' + sourceTurn : crypto.randomUUID();
+    return persist({ id, items: copies, day: entryDay, created: entryTime(entryDay),
+      kind: items.length === 1 ? items[0].kind : 'both',
+      name: mealName(items, { lang }), ...(period && {period}) }, undefined, undefined, shortcut);
+  }
+  function logDrink(tag) { return logItems([drinkPreset(tag)]); }
+  async function editItem(before, items) {
+    const latest = accountRecords.current.find(row => row.id === before.id);
+    const next = sameRecordVersion(latest, before) && applyUpdates(latest, Array.isArray(items) ? items : [items]);
+    if (!next) throw new Error(tr('The entry changed. Check it again before saving.', '这条记录有变动，请重新核对后保存。'));
+    return persist(next, latest);
+  }
+  function withDrink(current, item) {
+    const tag = drinkPreset(item);
+    if (item.kind !== 'drink' || !readyRecipe(tag)) throw new Error(tr('Check drink volume and calories.', '请核对饮品容量和热量。'));
+    const previous = current.tags?.find(t => t.name === tag.name && t.served === tag.served);
+    if (previous?.id) tag.id = previous.id;
+    return { ...current,
+      tags: [tag, ...(current.tags ?? []).filter(t => t.name !== tag.name || t.served !== tag.served)],
+    };
+  }
+  async function remember(item, draftId) {
+    await changeSettings(current => withDrink(current, item), draftId);
+  }
+  function editShortcut(tag, report) {
+    editor('manual', 'drink', { asPreset: true, tag, report });
+  }
+  const addShortcut = report => editShortcut(null, report);
+  async function updateShortcut(original, next) {
+    await changeSettings(current => {
+      const tags = current.tags ?? [];
+      const live = tags.find(tag => tag.id === original.id);
+      if (!live || JSON.stringify(live) !== JSON.stringify(original)) {
+        throw new Error(tr('This drink changed. Reopen it to check the latest values.', '常用饮品有变动，请重新打开后核对。'));
+      }
+      if (next && tags.some(t => t.id !== original.id && t.name === next.name && t.served === next.served)) {
+        throw new Error(tr('A drink with that name and cup size already exists.', '已有同名同容量的常用饮品。请修改名称或容量。'));
+      }
+      return { tags: next ? tags.map(t => t.id === original.id ? { ...next, id: original.id } : t)
+        : tags.filter(t => t.id !== original.id) };
+    });
   }
   async function installApp() {
-    if (!install) { setInstallHelp(true); return; }
-    await install.prompt(); setInstall(null);
+    if (!install) return false;
+    try { await install.prompt(); return true; }
+    finally { setInstall(null); }
   }
 
-  function openLogForToday(type) {
-    const today = localDay();
-    if (day !== today) selectDate(today);
-    push({ type });
-  }
-  const isPastDay = day !== localDay();
-  const shortDay = day.slice(5);
+  const isPastDay = day !== today;
+  const pendingDrinks = records.filter(row => row.pending && (row.day === day || !isPastDay && row.day < day))
+    .sort((a,b) => b.created - a.created);
 
-  return <main className="journal">
-    <div hidden={pages.length > 0}>
+  return <main className="journal" aria-busy={!localReady}>
+    <div className="journal-home" hidden={pages.length > 0}>
       <header>
-        <div className="row brand"><strong className="wordmark">FitTwin</strong><div className="row brand-actions">
-          <button className="text" type="button" onClick={toggleLang} aria-label={tr('Switch to Chinese', '切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
-        </div></div>
-        <div className="row day-title"><h1><Utensils size={22} />{tr('Food Journal', '饮食日志')}</h1>
-          <label className="date-chip"><span>{dayLabel(day, lang)}</span><CalendarDays size={16} />
-            <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></label></div>
+        <div className="row brand">
+          <h1 tabIndex={-1}><strong>FitTwin</strong><span>{tr('Food Journal', '饮食日志')}</span></h1>
+          <div className="row brand-actions">
+            <label className="date-chip"><CalendarDays size={16} /><span>{dayLabel(day, lang, true)}</span>
+              <input type="date" aria-label={tr('Select date', '选择日期')} value={day} max={localDay()} onChange={e => selectDate(e.target.value)} /></label>
+            <button className="text" type="button" onClick={toggleLang} aria-label={tr('中文 · Switch to Chinese', 'EN · 切换到英文')}>{lang === 'en' ? '中文' : 'EN'}</button>
+            <button className="icon" type="button" aria-label={tr('Settings', '设置')} onClick={() => push({ type:'settings' })}><Settings size={20} strokeWidth={1.6} /></button>
+          </div>
+        </div>
         <Week day={day} entries={records} select={selectDate} />
         {offline && <Meta>{tr('Offline · manual logging and local entries are available.', '离线 · 手记和本机资料可以使用。')}</Meta>}
+        {!offline && syncState === 'error' && <div className="row sync-status" role="status">
+          <Meta>{tr('Cloud sync is incomplete.', '云端同步未完成。')}</Meta>
+          <button className="text" type="button" onClick={runSync}>{tr('Retry sync', '重新同步')}</button>
+        </div>}
       </header>
-      <nav className="log-actions" aria-label={tr('Add entry', '新增记录')}>
-        <button className="primary" onClick={() => openLogForToday('food')}><Utensils size={20} />{tr('Food', '记食物')}</button>
-        <button className="secondary" onClick={() => openLogForToday('drinks')}><Coffee size={20} />{tr('Drinks', '记饮品')}</button>
-      </nav>
-      {isPastDay && <div className="backfill-bar row" role="region" aria-label={tr(`Backfill ${shortDay}`, `补记到 ${shortDay}`)}>
-        <span className="muted">{tr(`Viewing ${shortDay} · top buttons log to today`, `正在回看 ${shortDay} · 顶部默认记到今天`)}</span>
-        <span className="backfill-actions">
-          <button type="button" className="text" onClick={() => push({ type: 'food' })}>{tr(`Backfill food (${shortDay})`, `补记食物到 ${shortDay}`)}</button>
-          <button type="button" className="text" onClick={() => push({ type: 'drinks' })}>{tr(`Backfill drink (${shortDay})`, `补记饮品到 ${shortDay}`)}</button>
-        </span>
-      </div>}
+      <QuickEntry ask={question => askFrom('day', { question })} localOnly={localOnly}
+        text={homeDraft?.text ?? ''} setText={text => rememberAsk(homeKey, { ...homeDraft, text })}
+        pendingReview={homeDraft?.preview?.items?.map(item => item.name).join(lang === 'zh' ? '、' : ', ')}
+        open={openHomeEntry} capture={() => editor('capture', 'both')}
+        past={isPastDay ? dayLabel(day, lang) : null} backToday={() => selectDate(localDay())} />
       <div className="day-view" key={day}>
         {notice && <p role="status" className="feedback">{notice}</p>}
-        {rows.some(record => record.pending) && <section className="pending-strip">
-          <h3>{tr('Pending drinks', '待确认饮品')}</h3>
-          {rows.filter(record => record.pending).map(record => <button className="row" key={record.id} onClick={() => showRecord(record)}><span>{record.name}</span><ChevronRight size={18} /></button>)}
-        </section>}
-        {draft && <button className="text" onClick={() => {
-          const { data, ...entry } = draft;
-          selectDate(entry.day); editor(entry.path, entry.kind, { ...entry, draft: data });
-        }}><Camera size={17} />{draft.data.stage === 'result' ? tr('Resume unsaved estimate', '继续未保存的估算') : tr('Resume draft capture', '继续上次拍摄')}</button>}
-        <Daily day={day} rows={rows.filter(record => !record.pending)} showAdvice={() => askFrom('day')}
-          showNutrition={() => askFrom('day', true)} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
+        <PendingList entries={pendingDrinks} day={day} open={showRecord} />
+        <DraftList drafts={drafts} resume={entry => {
+          selectDate(entry.day); editor(entry.path, entry.kind, entry);
+        }} discard={entry => changeDraft(null, entry).catch(() => setNotice(tr('Could not delete draft.', '草稿未删除。')))} />
+        <QuickRepeat settings={settings} records={records} save={items => logItems(items, day)} undo={undoLog} />
+        <Daily day={day} rows={rows.filter(record => !record.pending)}
+          showNutrition={() => push({ type: 'nutrition' })} openWater={() => push({ type: 'water' })} goal={settings.waterGoal} weight={settings.weight} />
         <section className="timeline">
           <div className="row timeline-head"><h2>{day === localDay() ? tr("Today's entries", '今天的记录') : tr('Entries', '当天记录')}</h2><small>{tr(`${rows.filter(record => !record.pending).length}`, `${rows.filter(record => !record.pending).length} 笔`)}</small></div>
           <div className="timeline-list">
-            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Tap Food or Drinks to start your journal.', '点「记食物」或「记饮品」开始记录。')}</p></div>}
+            {!rows.some(record => !record.pending) && <div className="empty"><img src={plate} alt="" /><p>{tr('Tell Ask AI what you had, or take a photo.', '告诉 Ask AI 吃了什么，或拍下这顿饭。')}</p></div>}
             {rows.filter(record => !record.pending).map(record => {
-              const photo = record.photos?.[0]?.data ?? record.photo;
+              const photo = recordPhotos(record)[0]?.data;
               const total = summarize([record]);
+              const items = recordItems(record);
+              const summary = record.kind === 'water' ? null : items.length > 1
+                ? tr(items.length + ' items', items.length + ' 项') : portionText(items[0]);
               return <button key={record.id} className="entry" onClick={() => showRecord(record)}>
-                <time>{time(record.created)}</time>
-                <span className="entry-mark">{photo ? <img src={photo} alt="" /> : record.kind === 'water' ? <Droplet /> : record.kind === 'drink' ? <Coffee /> : <Utensils />}</span>
-                <span className="entry-text">{record.name}<small>{recordItems(record).length > 1 ? tr(`${recordItems(record).length} items`, `${recordItems(record).length} 项`) : portionText(recordItems(record)[0])}</small></span>
-                <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.total ? number(total.kcal.value) : '—'} ${nutrientUnit('kcal', lang)}`}</span>
+                <span className="entry-mark">{photo ? <img src={photo} alt="" /> : <LogIcon icon={record.kind === 'drink' ? 'drinks' : record.kind === 'supplement' ? 'supplements' : record.kind === 'water' ? 'water' : 'food'} />}</span>
+                <span className="entry-text"><span>{record.name}</span><small>{summary && summary + ' · '}<time>{time(record)}</time></small></span>
+                <span className="entry-value">{record.kind === 'water' ? `${number(total.fluid.value)} mL` : `${total.kcal.known ? number(total.kcal.value) + (total.kcal.known < total.kcal.total ? '*' : '') : '—'} ${nutrientUnit('kcal', lang)}`}</span>
                 <ChevronRight size={16} />
               </button>;
             })}
           </div>
         </section>
       </div>
-      <footer className="home-footer" aria-label={tr('Account & tools', '账号与工具')}>
-        <div className="row home-footer-account">
-          <span className="muted">{account}</span>
-          <button className="text" type="button" onClick={() => signOut().catch(error => setNotice(error.message))}><LogOut size={15} />{tr('Sign out', '退出登录')}</button>
-        </div>
-        <div className="chips home-footer-links">
-          <button type="button" onClick={() => push({ type: 'settings' })}>{tr('Settings', '设置')}</button>
-          <button type="button" onClick={() => push({ type: 'skills' })}>{tr('Skill library', '技能库')}</button>
-          <button type="button" onClick={() => push({ type: 'guide' })}>{tr('How to capture photos', '如何拍照识别')}</button>
-        </div>
-      </footer>
     </div>
     {pages.map((page, index) => {
       const record = records.find(value => value.id === page.id);
       let screen;
-      if (page.type === 'food') {
-        screen = <Food back={close} open={editor} ask={() => askFrom('food')} />;
-      } else if (page.type === 'drinks') {
-        screen = <Drinks back={close} open={path => editor(path, 'drink')} water={() => push({ type: 'water' })}
-          ask={() => askFrom('drink')} sports={kind => push({ type: 'sports', kind })}
-          tags={settings.tags} log={logDrink} remove={removeTag} updateTag={updateTag}
-          addTag={() => editor('manual', 'drink', { asPreset: true })} />;
+      if (page.type === 'supplements') {
+        screen = <SupplementShelf day={day} back={close} settings={settings} open={openSupplement} localOnly={localOnly}
+          ask={() => askFrom('day', { topic:'new-recipe', template:tr('Create a supplement shortcut for ', '帮我创建补剂标签，') })} />;
+      } else if (page.type === 'drink-library') {
+        screen = <DrinkLibrary tags={settings.tags ?? []} edit={editShortcut} add={addShortcut} back={close} />;
       } else if (page.type === 'editor') {
         const { entry } = page;
+        const drinkSources = entry.path === 'manual' && entry.kind === 'drink' && !entry.asPreset && !entry.onResolved;
         screen = <RecordEditor entry={entry} day={entry.day} config={signedConfig} tags={settings.tags ?? []} onClose={close}
+          sources={drinkSources ? <DrinkSources localOnly={localOnly} open={editor} water={() => openHomeEntry('water')} ask={() => askFrom('drink')} />
+            : entry.path === 'manual' && entry.kind === 'food' && !entry.onResolved && <FoodSources open={editor} ask={() => askFrom('food')} />}
+          shortcuts={drinkSources && <DrinkShortcuts tags={settings.tags} log={logDrink} records={records} undo={undoLog}
+            onManage={() => push({ type: 'drink-library' })} onAdd={addShortcut} />}
+          onSearch={!entry.onResolved && (query => askFrom(entry.kind, { question: tr('Log ', '帮我记 ') + query }))}
+          more={drinkSources && <button className="supplement-route" onClick={() => push({ type: 'supplements' })}>
+            <LogIcon icon="supplements" />{tr('Training supplements', '训练补剂')}<ChevronRight size={17} /></button>}
           onSavePreset={async item => {
-            await remember(item);
-            if (draft?.id === entry.id) await changeDraft(null, entry);
-            setNotice(tr(`Added ${item.name} to My drinks.`, `已将「${item.name}」存为常用饮品。`));
+            if (entry.tag) await updateShortcut(entry.tag, item);
+            else await remember(item, entry.id);
+            const message = !item ? tr(`Removed ${entry.tag.name}.`, `已移除「${entry.tag.name}」。`)
+              : entry.tag ? tr(`Updated ${item.name}.`, `已更新「${item.name}」。`)
+              : tr(`Added ${item.name} to My drinks.`, `已将「${item.name}」存为常用饮品。`);
+            if (entry.onResolved) await entry.onResolved(null, message);
+            else (entry.report ?? setNotice)(message);
             close();
           }}
-          onDraft={value => changeDraft(value, { path: entry.path, kind: entry.kind, id: entry.id, day: entry.day })
-            .catch(() => setNotice(tr('Could not save draft.', '草稿未能保存。')))}
+          onDraft={value => changeDraft(value, { path: entry.path, kind: entry.kind, id: entry.id, day: entry.day, asPreset: entry.asPreset })}
           onSave={async next => {
             const permission = next.pending && signedConfig.pushKey ? notificationSubscription(signedConfig.pushKey).then(value => ({ value }), error => ({ error })) : null;
-            await persist(next);
-            if (draft?.id === entry.id) await changeDraft(null, entry);
-            if (entry.record) close();
+            const saved = await persist(next, entry.record, entry.id);
+            if (entry.onResolved) await entry.onResolved(saved);
+            if (entry.record || entry.onResolved) close();
             else setPages([]);
-            if (permission) {
-              const result = await permission;
-              if (result.error) setNotice(tr('Could not schedule reminder. You can still confirm the drink in your journal.', '这条提醒未能设置。你仍可在餐记确认饮用量。'));
-              else await schedule(next, Promise.resolve(result.value)).catch(() => setNotice(tr('Could not schedule reminder. You can still confirm the drink in your journal.', '这条提醒未能设置。你仍可在餐记确认饮用量。')));
-            } else if (next.pending) setNotice(tr('Saved to Pending drinks. Push notifications are off.', '已加入待确认饮品。通知推送暂未开启。'));
+            if (!next.pending) return;
+            if (!permission) {
+              setNotice(tr('Saved to Pending drinks. Push notifications are off.', '已加入待确认饮品。通知推送暂未开启。'));
+              return;
+            }
+            const pending = () => accountRecords.current.some(row => row.id === next.id && row.pending);
+            const result = await permission;
+            if (!pending()) return;
+            try {
+              if (result.error) throw result.error;
+              await schedule(next, Promise.resolve(result.value));
+            } catch {
+              if (pending()) setNotice(tr('Could not schedule reminder. You can still confirm the drink in your journal.', '这条提醒未能设置。你仍可在餐记确认饮用量。'));
+            }
           }}
-          onAsk={(preview, apply) => push({ type: 'ask', preview, apply })}
+          onAsk={(preview, apply) => push({ type: 'ask', preview, apply, draftKey:'preview/' + entry.id })}
         />;
-      } else if (page.type === 'pending' && record) {
-        screen = <PendingDrink record={record} close={close} reminders={!!signedConfig.pushKey}
-          ask={() => push({ type: 'ask', id: record.id })}
-          confirm={async next => { await persist(next); if (record.remindAt) await cancelPush(record).catch(() => {}); close(); }}
+      } else if (page.type === 'pending' && record?.pending) {
+        screen = <PendingDrink key={record.revision ?? record.updatedAt} record={record} close={close} reminders={!!signedConfig.pushKey}
+          ask={() => askAbout(record)}
+          confirm={async next => { await persist(next, record); if (record.remindAt) await cancelPush(record).catch(() => {}); close(); }}
           postpone={async () => { await schedule(record); close(); }}
-          cancel={async () => { await cancelPush(record); await persist({ ...record, remindAt: null }); }}
+          cancel={async () => { await cancelPush(record); await persist({ ...record, remindAt: null }, record); }}
           remove={async () => { if (await forget(record)) close(); }} />;
-      } else if (page.type === 'details' && record) {
-        screen = <Details record={record} close={close} skills={skills}
+      } else if ((page.type === 'details' || page.type === 'pending') && record) {
+        screen = <EntryDetails record={record} close={close} skills={skills} questions={!!signedConfig.questions} onEdit={editItem} ai={signedConfig.ai}
           edit={() => editor('edit', record.kind === 'drink' ? 'drink' : 'food', { record, day: record.day })}
-          ask={(skill, editPortion) => push({ type: 'ask', id: record.id, skill, editPortion })}
+          ask={skill => askAbout(record, skill)}
           remove={async () => { if (await forget(record)) close(); }} />;
       } else if (page.type === 'ask' && (page.view || page.preview || record)) {
-        const entryDay = record?.day ?? page.preview?.day ?? day;
-        const dayRowsForAsk = records.filter(value => value.day === entryDay);
-        const dayCaffeineForAsk = summarize(dayRowsForAsk.filter(value => !value.pending)).caffeine;
-        screen = <Conversation initial={record ?? page.preview} draft={!!page.preview} today={todayCaffeine} dayCaffeine={dayCaffeineForAsk}
-          config={signedConfig} account={account} view={page.view ?? 'meal'} day={entryDay} todayDay={localDay()}
+        const entryDay = record?.day ?? page.preview?.day ?? page.day ?? day;
+        const dayRowsForAsk = entryDay===day ? rows : records.filter(value => value.day === entryDay).sort(newestMealFirst);
+        const resume = askDrafts[page.draftKey];
+        const basis = record ?? page.preview;
+        const changed = basis && resume && (basis.revision !== resume.revision || basis.updatedAt !== resume.updatedAt);
+        screen = <Conversation initial={record ?? page.preview} draft={!!page.preview}
+          config={signedConfig} account={account} view={page.view ?? 'meal'} day={entryDay} todayDay={today}
           rows={dayRowsForAsk} allRecords={records} settings={settings}
-          skill={page.skill} editPortion={page.editPortion} back={close} onLog={logItems} onPreset={remember} onEdit={editItem}
+          initialQuestion={page.initialQuestion} recoverable={page.draftKey === homeKey}
+          resume={changed ? { text:resume.text || resume.preview?.question, stale:!!resume.preview } : resume}
+          template={page.template} offline={offline} syncedAt={lastSyncedAt.current} onRefresh={runSync} onSyncError={() => setSyncState('error')}
+          onLeave={page.draftKey ? value => rememberAsk(page.draftKey, value) : undefined}
+          onOpenEntry={showRecord}
+          skill={page.skill} back={close} onLog={(items, target = entryDay, shortcut, period, sourceTurn) => logItems(items, target, shortcut, period, sourceTurn)} onPreset={remember} onEdit={editItem}
           onDeleteEntry={async target => {
-            if (await forget(target, false)) setPages(current => current.slice(0, Math.max(0, current.length - 2)));
+            if (page.preview || !target?.id || !(await forget(target, false))) {
+              throw new Error(tr('Could not delete this entry.', '这条记录未删除。'));
+            }
+            if (page.id === target.id) setPages(current => current.slice(0, -2));
           }}
-          onSaveSupplementPreset={(kind, recipe) => changeSettings({ ...settings, sports: { ...settings.sports, [kind]: recipe } })}
-          onOpenCapture={(path, presetName, asPreset) => editor(path, 'drink', {
-            asPreset,
-            draft: presetName ? { note: presetName, title: presetName } : undefined,
+          onReplaceRow={async (before, next) => {
+            const current = accountRecords.current.find(r => r.id === before.id);
+            if (!sameRecordVersion(current,before)) throw new Error(tr('Review the changed entry first.', '记录有变动，请重新核对。'));
+            return persist(next, before);
+          }}
+          onSaveSupplementPreset={async (kind, recipe) => {
+            const saved = await saveRecipe(kind, recipe);
+            showSavedRecipe(saved);
+          }}
+          onManualLog={({ kind, day, question }, onResolved) => editor('manual', kind, { day, request:question, onResolved })}
+          onOpenCapture={(path, presetName, asPreset, targetDay, onResolved) => editor(path, 'drink', {
+            asPreset, day: targetDay, onResolved,
+            prefill: presetName ? path === 'manual'
+              ? { selection: { ...blankItem('drink'), name: presetName } }
+              : { note: presetName, title: presetName } : undefined,
           })}
-          save={page.apply ?? persist} onConfirmPending={async (next, shouldClose = true) => {
-            await persist({ ...next, pending: false, remindAt: null });
-            if (next.remindAt) await cancelPush(next).catch(() => {});
+          save={page.apply ?? persist} onConfirmPending={async (next, shouldClose = true, before = record, shortcut) => {
+            const saved = await persist({ ...next, pending: false, remindAt: null }, before, undefined, shortcut);
+            if (before.remindAt) await cancelPush(before).catch(() => {});
             if (shouldClose) setPages(current => current.slice(0, -2));
-          }}>
-          {page.view === 'day' && <DailyOverview day={day} rows={rows} settings={settings}
-            showChart={page.showChart} onCaffeine={() => push({ type: 'caffeine' })} />}
-        </Conversation>;
+            return saved;
+          }}
+          onNutrition={page.view === 'day' ? leave => {
+            if (pages.at(-2)?.type === 'nutrition') leave();
+            else push({ type: 'nutrition' });
+          } : undefined} />;
+      } else if (page.type === 'nutrition') {
+        screen = <DailyOverview day={day} rows={rows.filter(row => !row.pending)} settings={settings} close={close} localOnly={localOnly}
+          ask={() => pages.at(-2)?.view === 'day' ? close() : askFrom('day')}
+          onCaffeine={() => push({ type: 'caffeine' })} onWater={() => openHomeEntry('water')} />;
       } else if (page.type === 'caffeine') {
-        screen = <Caffeine rows={rows.filter(row => !row.pending)} close={close} ask={close} />;
+        screen = <Caffeine rows={rows.filter(row => !row.pending)} day={day} close={close} open={showRecord} localOnly={localOnly}
+          ask={() => askFrom('drink', { topic:'caffeine', template:tr('Given my caffeine intake, what could I drink next?', '按我这一天的咖啡因摄入，下一杯喝什么好？') })} />;
       } else if (page.type === 'water') {
-        screen = <WaterLog records={rows} settings={settings} config={signedConfig} back={close} onAdd={water}
-          onUndo={async item => { if (!(await forget(item, false))) throw new Error(tr('Could not undo water entry. Try again.', '撤销饮水失败，请重试。')); }}
-          onSettings={changeSettings} onEdit={showRecord} onDrink={() => push({ type: 'drinks' })}
-          logDrink={logDrink} ask={() => askFrom('water')} />;
+        screen = <WaterLog day={day} records={rows} settings={settings} config={signedConfig} back={close} onAdd={water}
+          onUndo={undoLog}
+          onSettings={changeSettings} onEdit={showRecord} onDrink={() => openHomeEntry('drinks')}
+          ask={() => askFrom('water')}>
+          <DrinkShortcuts tags={settings.tags} log={logDrink} records={records} undo={undoLog} />
+        </WaterLog>;
       } else if (page.type === 'water-edit' && record) {
-        screen = <WaterEdit key={record.revision} record={record} close={close} ask={() => push({ type: 'ask', id: record.id })} save={async next => { await persist(next); close(); }}
+        screen = <WaterEdit key={record.revision} record={record} close={close} ask={() => askAbout(record)} save={async next => { await persist(next, record); close(); }}
           remove={async () => { if (await forget(record)) close(); }} />;
       } else if (page.type === 'sports') {
-        screen = <Supplement config={signedConfig} ask={() => askFrom(page.kind)} kind={page.kind} preset={settings.sports?.[page.kind]} back={close}
-          remember={value => changeSettings({ ...settings, sports: { ...settings.sports, [page.kind]: value } })}
+        screen = <Supplement day={day} key={page.savedAt} preferredId={page.savedRecipeId} config={signedConfig} ask={() => askFrom(page.kind)} kind={page.kind} recipes={recipesFor(settings, page.kind)} back={close}
+          remember={(value, expected) => saveRecipe(page.kind, value, expected)}
           save={async item => {
             await logItems([item]);
             setPages([]);
           }} />;
       } else if (page.type === 'skills') {
-        screen = <Skills custom={settings.skills ?? []} close={close} save={value => changeSettings({ ...settings, skills: value })} />;
+        screen = <Skills custom={settings.skills ?? []} close={close} save={updateSkill} />;
       } else if (page.type === 'settings') {
-        screen = <section className="screen">
-          <Top title={tr('Settings', '设置')} back={close} />
-          <div className="row"><span>{tr('Account', '账号')}</span><span>{account}</span></div>
-          <div className="row">
-            <span>{tr('Cloud sync', '云端同步')}</span>
-            <span>{offline
-              ? tr('Offline (syncs when online)', '离线（联网后自动同步）')
-              : syncState === 'syncing'
-                ? tr('Syncing…', '正在同步…')
-                : syncState === 'error'
-                  ? tr('Needs retry', '待重试')
-                  : tr('Synced', '已同步')}</span>
-          </div>
-          {!offline && <button className="secondary" type="button" disabled={syncState === 'syncing'} onClick={() => void runSync()}>
-            {syncState === 'syncing' ? tr('Syncing…', '正在同步…') : tr('Sync now', '立即同步')}
-          </button>}
-          <div className="row"><span>{tr('Language', '界面语言')}</span><button className="text" type="button" onClick={toggleLang}>{lang === 'en' ? 'English (switch to 中文)' : '中文 (switch to English)'}</button></div>
-          <div className="row"><span>DeepSeek</span><span>{signedConfig.ai ? tr('Connected', '已连接') : tr('Off', '未开启')}</span></div>
-          <div className="row"><span>{tr('Web notifications', '网页通知')}</span><span>{signedConfig.pushKey ? tr('Available', '可开启') : tr('Off', '未开启')}</span></div>
-          {signedConfig.pushKey && <button className="secondary" onClick={() => notificationSubscription(signedConfig.pushKey)
-            .then(() => setNotice(tr('Notifications enabled.', '已开启提醒。'))).catch(error => setNotice(error.message))}>{tr('Enable notifications', '开启通知')}</button>}
-          <button className="secondary" onClick={installApp}>{tr('Install web app', '安装网页 App')}</button>
-          {installHelp && <Meta>{tr('On iPhone, open the Share menu in Safari and choose Add to Home Screen. On Android, open the browser menu and select Install app or Add to Home screen.', '在 iPhone Safari 的分享菜单选择「添加到主屏幕」，再从图标打开。在 Android 使用浏览器的「安装」或「添加到主屏幕」。')}</Meta>}
-          {notice && <Meta>{notice}</Meta>}
-          <button className="text" onClick={() => signOut().catch(error => setNotice(error.message))}>{tr('Sign out', '退出登录')}</button>
-        </section>;
+        screen = <JournalSettings account={account} config={signedConfig} close={close} offline={offline}
+          syncState={syncState} sync={runSync} install={installApp} signOut={signOut}
+          skills={() => push({ type:'skills' })} guide={() => push({ type:'guide' })} />;
       } else if (page.type === 'guide') {
         screen = <section className="screen"><Top title={tr('How to capture photos', '如何拍照识别')} back={close} />
           <img className="guide-img" src={plate} alt={tr('Plate from above', '固定餐盘')} /><Meta>{tr('Capture the whole meal clearly from above.', '从上方把整份拍清楚。')}</Meta>
           <img className="guide-img" src={grip} alt={tr('Phone angle from the side', '用手握住手机')} /><Meta>{tr('For two angles, move the phone to the side while keeping the lens aimed at the same dish.', '双角度时，把手机移到一侧，镜头继续对着同一份食物。')}</Meta>
+          <button className="primary" type="button" onClick={() => editor('capture', 'both')}><Camera size={18} />{tr('Take photo', '拍餐食')}</button>
         </section>;
       }
-      return <div key={page.key} hidden={index !== pages.length - 1}>{screen ?? <section className="screen"><Top title={tr('Entry details', '记录详情')} back={close} /><Meta>{tr('This entry is no longer available.', '这条记录已处理。')}</Meta></section>}</div>;
+      return <div key={page.key} data-journal-page={page.type} hidden={index !== pages.length - 1}>{screen ?? <section className="screen"><Top title={tr('Entry details', '记录详情')} back={close} /><Meta>{tr('This entry is no longer available.', '这条记录已处理。')}</Meta></section>}</div>;
     })}
   </main>;
 }

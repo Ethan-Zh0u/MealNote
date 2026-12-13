@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../worker/index.js';
+import { checkConcurrentMeal } from './fixtures/meal-sync.js';
 
 function createMemoryD1() {
   const users = new Map();
@@ -14,6 +15,8 @@ function createMemoryD1() {
         bind(...args) {
           return {
             async first() {
+              if (sql.includes('FROM journal_records')) return records.get(args[0])?.get(args[1]) ?? null;
+              if (sql.includes('FROM journal_settings')) return settings.get(args[0])?.get(args[1]) ?? null;
               if (sql.includes('FROM journal_users')) {
                 const hash = users.get(args[0]);
                 return hash ? { password_hash: hash } : null;
@@ -47,11 +50,12 @@ function createMemoryD1() {
               }
               if (sql.includes('DELETE FROM revoked_sessions')) return { meta: { changes: 0 } };
               if (sql.includes('INSERT INTO journal_records') && sql.includes('NULL, ?')) {
-                const [username, id, day, updatedAt, payload] = args;
+                const [username, id, day, updatedAt, payload, expected] = args;
                 if (!records.has(username)) records.set(username, new Map());
                 const userRecs = records.get(username);
                 const existing = userRecs.get(id);
-                if (existing && (updatedAt < existing.updated_at || updatedAt < (existing.deleted_at ?? 0))) {
+                if (existing && (updatedAt <= existing.updated_at || updatedAt <= (existing.deleted_at ?? 0) ||
+                    (expected != null && expected !== existing.updated_at))) {
                   return { meta: { changes: 0 } };
                 }
                 userRecs.set(id, { id, day, updated_at: updatedAt, deleted_at: null, payload });
@@ -67,11 +71,11 @@ function createMemoryD1() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('INSERT INTO journal_settings')) {
-                const [username, key, updatedAt, payload] = args;
+                const [username, key, updatedAt, payload, expected] = args;
                 if (!settings.has(username)) settings.set(username, new Map());
                 const userSets = settings.get(username);
                 const existing = userSets.get(key);
-                if (existing && updatedAt < existing.updated_at) return { meta: { changes: 0 } };
+                if (existing && (updatedAt < existing.updated_at || (expected != null && existing.updated_at !== expected))) return { meta: { changes: 0 } };
                 userSets.set(key, { key, updated_at: updatedAt, payload });
                 return { meta: { changes: 1 } };
               }
@@ -141,6 +145,12 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
     body: JSON.stringify({ record: { id: 'meal-1', day: '2026-12-07', name: 'Old name', created: 1000 }, updatedAt: 1500 }),
   }), env);
   assert.equal(stalePut.status, 200);
+  const rejected = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method:'DELETE', headers:{Cookie:cookie,'Content-Type':'application/json'},
+    body:JSON.stringify({deletedAt:1800}),
+  }),env);
+  assert.equal(rejected.status,200);
+  assert.equal((await rejected.json()).refresh,true);
 
   const putSet = await worker.fetch(new Request('https://fittwin.example/api/settings/settings', {
     method: 'PUT',
@@ -154,6 +164,15 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
   assert.equal(synced1.records[0].name, 'Oat latte');
   assert.equal(synced1.records[0].account, 'alice');
   assert.deepEqual(synced1.settings.settings.value, { tags: [{ name: 'Latte', served: 350 }] });
+  const key='chat-day-2026-12-07';
+  const chatWrites = await Promise.all(['phone','laptop'].map((id,date) =>
+    worker.fetch(new Request('https://fittwin.example/api/settings/'+key, {
+      method:'PUT', headers:{ Cookie:cookie, 'Content-Type':'application/json' },
+      body:JSON.stringify({value:{turns:[{id,date}]},updatedAt:2150}),
+    }),env)));
+  assert.deepEqual(chatWrites.map(response=>response.status),[200,200]);
+  const {settings} = await (await worker.fetch(new Request('https://fittwin.example/api/sync',{headers:{Cookie:cookie}}),env)).json();
+  assert.deepEqual(settings[key].value.turns.map(turn=>turn.id),['phone','laptop']);
 
   const delRec = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
     method: 'DELETE',
@@ -161,10 +180,17 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
     body: JSON.stringify({ deletedAt: 2500 }),
   }), env);
   assert.equal(delRec.status, 204);
+  await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method:'PUT', headers:{ Cookie:cookie, 'Content-Type':'application/json' },
+    body:JSON.stringify({record:{day:'2026-12-07',name:'Late retry'},updatedAt:2500}),
+  }),env);
 
   const synced2 = await (await worker.fetch(new Request('https://fittwin.example/api/sync', { headers: { Cookie: cookie } }), env)).json();
   assert.equal(synced2.records.length, 0);
   assert.deepEqual(synced2.deleted, [{ id: 'meal-1', deletedAt: 2500 }]);
+  await checkConcurrentMeal((path,{method,body}={})=>worker.fetch(new Request('https://fittwin.example/api'+path,{
+    method,headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(body),
+  }),env));
   for (let i = 0; i < 31; i++) {
     const route = i % 2 ? 'ask' : 'estimate';
     const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'drink', note: 'Test tea', source: 'text' };

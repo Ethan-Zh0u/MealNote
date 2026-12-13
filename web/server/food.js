@@ -15,6 +15,43 @@ const references = [
   [58106210, /(?:芝士|奶酪)(?:比萨|披萨)|\bcheese pizza\b/i, '芝士披萨', 'Cheese pizza', 266, 11.39, 33.33, 9.69],
 ];
 
+// Nutrition for a packet does not say how much a few pieces weigh. Extract
+// only the counted food, excluding the rest of the meal and private notes.
+export function countedSnack(item,note) {
+  if (item.kind!=='food' || !item.sources?.length || item.consumed!=null ||
+      item.servingFraction!=null || !(item.served>0)) return null;
+  const snack = item.name.match(/薯条|薯片|玉米片|(?:french )?fries|(?:potato |tortilla )?chips/i)?.[0];
+  if (!snack) return null;
+  for (const source of [item.name,note]) {
+    if (!source) continue;
+    const line = source.normalize('NFKC');
+    for (const count of line.matchAll(/(?:[一两二三四五六七八九十几]{1,3}|\d{1,2}(?:\s*[-–到至或]\s*\d{1,2})?)\s*[根片]/gu)) {
+      const before = line.slice(0,count.index).replace(/[\s(]*(?:(?:我)?(?:只)?吃了?)?(?:大概|约)?\s*$/,'');
+      const after = line.slice(count.index+count[0].length).trim();
+      if (source===item.name || before.endsWith(snack) || after.startsWith(snack)) return snack+' '+count[0];
+    }
+    const en = source.match(/\b(?:a few|a couple of|\d{1,2}(?:\s*(?:-|–|or|to)\s*\d{1,2})?)\s+(?:french fries|fries|(?:potato |tortilla )?chips)\b/i);
+    if (en) return en[0];
+  }
+  return null;
+}
+
+// Only drop a dish total if both of its named components are present,
+// the note describes split intake, and no extra servings were requested.
+export function withoutDishTotals(items,note='') {
+  if (items.length<3 || !/一半|半份|半碗|剩|吃完|全吃|没喝|不喝|分之|half|left over/i.test(note) ||
+      /另加|又加|额外|另外[点加]|加[了份面肉]|[两二三\d]碗|extra|side of|additional/i.test(note)) return items;
+  const foodName = i=>i.kind==='food' ? i.name.normalize('NFKC').replace(/\s*\([^()]*\)$/,'').trim() : '';
+  const names = new Set(items.map(foodName));
+  return items.filter(item=>{
+    const name = foodName(item);
+    const dish = name.match(/^(?:红烧|清汤|兰州)?(.{2,10}?)(?:汤面|面条?|米饭|盖饭|饭)$/);
+    if (!dish || !note.includes(name) || !names.has(dish[1])) return true;
+    const staple = name.endsWith('饭') ? ['米饭','白米饭','白饭'] : ['面','面条','熟面条','拉面'];
+    return !staple.some(s=>names.has(s));
+  });
+}
+
 // For foods outside the table, the model supplies a named generic reference separately
 // from any brand claims. Only use its four core fields and never store it as a label.
 export function categoryNutrition(name, kind, served, reference, lang) {

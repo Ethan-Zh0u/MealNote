@@ -3,13 +3,22 @@ import { getLang, tr } from './i18n.js';
 export async function api(path, { method = 'GET', body, signal } = {}) {
   const headers = { 'X-Journal-Lang': getLang() };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`/api${path}`, {
-    method, signal, headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const options = { method, signal, headers, body: body === undefined ? undefined : JSON.stringify(body) };
+  let response;
+  try { response = await fetch(`/api${path}`, options); }
+  catch (issue) {
+    if (signal?.aborted || issue.name === 'AbortError') throw issue;
+    throw Object.assign(new Error(tr('Check your internet connection and try again.', '暂时连不上服务，请检查网络后重试。')), { status:0 });
+  }
   if (response.status === 204) return null;
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+  const unavailable = tr('The service could not respond. Try again shortly.', '服务暂时没有响应，请稍后重试。');
+  let result;
+  try { result = await response.json(); }
+  catch (issue) {
+    if (signal?.aborted || issue.name === 'AbortError') throw issue;
+    throw Object.assign(new Error(unavailable), { status:response.status, invalidResponse:true });
+  }
+  if (!response.ok) throw Object.assign(new Error(typeof result?.error === 'string' ? result.error : unavailable), { status: response.status });
   return result;
 }
 

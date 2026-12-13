@@ -14,6 +14,50 @@ const drink = { id: 'cup', name: 'Large Americano', kind: 'drink', served: 400, 
 const rice = { id: 'bowl', name: 'Rice', kind: 'food', served: 200, consumed: 200, nutrition: { kcal: 240 } };
 const meal = (items, id = 'meal') => ({ id, day, name: 'Lunch', items, created: new Date(day + 'T12:05').getTime() });
 
+test('the classifier portion is used exactly once, even for a new estimate or a meal addition',async()=>{
+  for(const type of ['log','append','replace']) {
+    const current=meal([drink]);
+    const {byId}=journalContext({day,records:[current],current,view:'meal'});
+    const action={type,kind:'drink',description:'coffee',...(type==='replace'&&{id:'item-1'})};
+    for(const consumed of [400,200]) {
+      const estimate={items:[{...drink,consumed}]};
+      const half=await resolveAction({action:{...action,portion:{kind:'fraction',value:.5}},estimate},byId);
+      assert.deepEqual([half?.items[0].served,half?.items[0].consumed],[400,200],type);
+      assert.equal(intake(half.items[0]).caffeine,60);
+      const amount=await resolveAction({action:{...action,portion:{kind:'amount',value:150,unit:'mL'}},estimate},byId);
+      assert.equal(amount?.items[0].consumed,150);
+      assert.equal(await resolveAction({action:{...action,portion:{kind:'amount',value:150,unit:'g'}},estimate},byId),null);
+    }
+  }
+});
+
+test('contradictory or incomplete operations fail together before any estimate is requested',async()=>{
+  const current=meal([rice,drink]);
+  const {byId}=journalContext({day,records:[current],current,view:'meal'});
+  const change={id:'item-1',kind:'amount',value:80,unit:'g'};
+  const action={type:'log',kind:'food',description:'a pear'};
+  const estimate={items:[rice]};
+  let calls=0;
+  for (const reply of [
+    {change,deleteEntry:{id:'item-2'}},
+    {action,change,estimate},
+    {action:{type:'water',id:'item-1',ml:150}},
+    {action:{type:'supplement',kind:'powder',count:2,grams:20}},
+    {action:{type:'supplement',kind:'powder',product:4,count:1}},
+    {action:{type:'replace',kind:'food',id:'item-1',description:'pear'},estimate:{items:[drink]}},
+    {action:{...action,portion:{kind:'fraction',value:.5}},estimate:{items:[rice,drink]}},
+    {action,operations:[{change}]},
+    {operations:[{action},{change:{...change,id:'item-9'}}]},
+    {operations:[{action},{deleteEntry:{id:'item-0'}}]},
+    {operations:[{action},{change,action}]},
+    {operations:[{action},null]},
+  ]) {
+    const list=await resolveOperations(reply,byId,async()=>{calls++;return estimate});
+    assert.deepEqual(list,[],JSON.stringify(reply));
+  }
+  assert.equal(calls,0);
+});
+
 test('day context is local, counted once and excludes other days, hidden data and pending drinks', () => {
   const current = meal([drink]);
   const records = [current, meal([rice], 'other'), { ...meal([drink], 'yesterday'), day: '2026-12-05' },
@@ -908,6 +952,26 @@ test('pure dismissal and acknowledgments end the turn cleanly without calling th
   assert.equal(ack.contextual, false);
   assert.match(ack.answer, /随时/);
   assert.equal(calls.length, 0);
+});
+
+test('an unidentified replacement stays on the original drink instead of offering a new log',async()=>{
+  const { ai }=mockAI([
+    { route:'replace', id:'item-1',kind:'drink',description:'紫雾特饮',product:'紫雾特饮' },
+    { results:[] },
+    { items:[{name:'紫雾特饮',kind:'drink',served:null,fallbackCategory:null,sourceMatch:'unverified',nutrition:{}}] },
+  ]);
+  const current=meal([{...drink,consumed:200}]);
+  const { facts,byId }=journalContext({records:[current],day,current,view:'meal'});
+  const reply=await ai.ask({scope:'meal',question:'这杯其实是紫雾特饮',facts,history:[],lang:'zh',spend(){}});
+  assert.equal(reply.notFoundDrink,undefined);
+  const edit=await resolveAction(reply,byId,()=>assert.fail('no extra estimate'));
+  assert.equal(edit.type,'update');
+  assert.equal(edit.items[0].name,'紫雾特饮');
+  assert.equal(edit.items[0].id,drink.id);
+  assert.equal(edit.items[0].consumed,200);
+  assert.equal(intake(edit.items[0]).kcal,null);
+  assert.match(edit.uncertainties[0],/营养表/);
+  assert.equal(current.items[0].name,drink.name);
 });
 
 test('correcting a 450 mL drink to cola routes to replace and preserves the 450 mL serving volume', async () => {

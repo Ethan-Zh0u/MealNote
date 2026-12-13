@@ -1,3 +1,6 @@
+import { storeSetting } from './setting-store.js';
+import { storeRecord } from './record-store.js';
+import { validCalendarDay } from '../shared/journal-date.js';
 import express from 'express';
 import { resolve } from 'node:path';
 import { reminders } from './reminders.js';
@@ -6,9 +9,6 @@ import { authRoutes } from './auth.js';
 const id = /^[a-f0-9-]{36}$/i;
 const syncId = /^[a-zA-Z0-9_-]{1,80}$/;
 const syncKey = /^[a-zA-Z0-9_:-]{1,80}$/;
-const day = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_RECORD_BYTES = 1_200_000;
-const MAX_SETTING_BYTES = 500_000;
 const isZh = req => req.get('x-journal-lang') === 'zh';
 const msg = (req, en, zh) => (isZh(req) ? zh : en);
 const validTimestamp = value => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : Date.now());
@@ -32,26 +32,37 @@ function createMemorySync() {
       }
       return { records: out, deleted, settings: setOut };
     },
-    async putRecord(username, recId, recDay, updatedAt, serialized) {
+    async record(username, recId) {
+      const row = records.get(username)?.get(recId);
+      return row && { payload:row.payload, updated_at:row.updatedAt, deleted_at:row.deletedAt };
+    },
+    async putRecord(username, recId, recDay, updatedAt, serialized, expected) {
       if (!records.has(username)) records.set(username, new Map());
       const userRecs = records.get(username);
       const existing = userRecs.get(recId);
-      if (existing && (updatedAt < existing.updatedAt || updatedAt < (existing.deletedAt ?? 0))) return;
+      if (existing && (updatedAt <= existing.updatedAt || existing.deletedAt || expected !== existing.updatedAt)) return false;
       userRecs.set(recId, { day: recDay, updatedAt, deletedAt: null, payload: serialized });
+      return true;
     },
     async deleteRecord(username, recId, deletedAt) {
       if (!records.has(username)) records.set(username, new Map());
       const userRecs = records.get(username);
       const existing = userRecs.get(recId);
-      if (existing && deletedAt < existing.updatedAt) return;
+      if (existing && deletedAt < existing.updatedAt) return false;
       userRecs.set(recId, { day: '', updatedAt: deletedAt, deletedAt, payload: '{}' });
+      return true;
     },
-    async putSetting(username, key, updatedAt, serialized) {
+    async setting(username, key) {
+      const row = settings.get(username)?.get(key);
+      return row && { payload:row.payload, updated_at:row.updatedAt };
+    },
+    async putSetting(username, key, updatedAt, serialized, expected = null) {
       if (!settings.has(username)) settings.set(username, new Map());
       const userSets = settings.get(username);
       const existing = userSets.get(key);
-      if (existing && updatedAt < existing.updatedAt) return;
+      if (existing && (updatedAt < existing.updatedAt || (expected != null && existing.updatedAt !== expected))) return false;
       userSets.set(key, { updatedAt, payload: serialized });
+      return true;
     },
   };
 }
@@ -72,7 +83,13 @@ function validPush(subscription) {
 export function createJournal({ accounts, sessionSecret, origin = '', invite, estimate, ask, pushKey, sendPush, reminderDelay = 20 * 60_000, reminderPath, dist }) {
   const app = express();
   app.disable('x-powered-by');
-  const pending = reminders(reminderPath, sendPush, reminderDelay);
+  const syncStore = typeof accounts?.sync === 'function' ? accounts : createMemorySync();
+  const pending = reminders(reminderPath, sendPush, reminderDelay, async key=>{
+    const [user, entry] = key.split(':');
+    const row = await syncStore.record(user,entry);
+    // Older clients can schedule a reminder before uploading the entry.
+    return !row || (!row.deleted_at && JSON.parse(row.payload).pending === true);
+  });
 
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -91,7 +108,6 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.use(express.json({ limit: '8mb' }));
   const authenticate = authRoutes(app, { accounts, sessionSecret, origin, invite });
-  const syncStore = typeof accounts?.sync === 'function' ? accounts : createMemorySync();
   app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey, sync: true }));
   app.get('/api/sync', authenticate, async (req, res, next) => {
     try {
@@ -102,18 +118,18 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     const recordId = req.params.id;
     const record = req.body?.record;
     if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
-    if (!record || typeof record !== 'object' || Array.isArray(record) || typeof record.day !== 'string' || !day.test(record.day)) {
+    if (!record || typeof record !== 'object' || Array.isArray(record) || !validCalendarDay(record.day)) {
       return res.status(400).json({ error: msg(req, 'Invalid meal record.', '记录格式无效。') });
     }
     const updatedAt = validTimestamp(req.body.updatedAt ?? record.updatedAt);
     const stored = { ...record, id: recordId, account: req.username, updatedAt };
-    const serialized = JSON.stringify(stored);
-    if (serialized.length > MAX_RECORD_BYTES) {
-      return res.status(413).json({ error: msg(req, 'This entry is too large to sync.', '这条记录太大，无法同步。') });
-    }
     try {
-      await syncStore.putRecord(req.username, recordId, record.day, updatedAt, serialized);
-      res.json({ ok: true, updatedAt });
+      const result = await storeRecord(stored,
+        () => syncStore.record(req.username,recordId),
+        (...args) => syncStore.putRecord(req.username,recordId,...args));
+      if (result.status === 413) return res.status(413).json({ error: msg(req, 'This entry is too large to sync.', '这条记录太大，无法同步。') });
+      if (result.status === 409) return res.status(409).json({ error: msg(req, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') });
+      res.json({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
     } catch (error) { next(error); }
   });
   app.delete('/api/records/:id', authenticate, async (req, res, next) => {
@@ -121,7 +137,8 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
     const deletedAt = validTimestamp(req.body?.deletedAt);
     try {
-      await syncStore.deleteRecord(req.username, recordId, deletedAt);
+      const applied = await syncStore.deleteRecord(req.username, recordId, deletedAt);
+      if (applied === false) return res.json({ ok:true, refresh:true });
       res.sendStatus(204);
     } catch (error) { next(error); }
   });
@@ -132,13 +149,13 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
       return res.status(400).json({ error: msg(req, 'Invalid setting value.', '设置内容无效。') });
     }
     const updatedAt = validTimestamp(req.body.updatedAt);
-    const serialized = JSON.stringify(req.body.value ?? null);
-    if (serialized.length > MAX_SETTING_BYTES) {
-      return res.status(413).json({ error: msg(req, 'Settings payload is too large.', '设置数据太大。') });
-    }
     try {
-      await syncStore.putSetting(req.username, key, updatedAt, serialized);
-      res.json({ ok: true, updatedAt });
+      const result = await storeSetting(key, { value:req.body.value, updatedAt },
+        () => syncStore.setting(req.username, key),
+        (...args) => syncStore.putSetting(req.username, key, ...args));
+      if (result.status === 413) return res.status(413).json({ error:msg(req, 'Settings payload is too large.', '设置数据太大。') });
+      if (result.status === 409) return res.status(409).json({ error:msg(req, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') });
+      res.json({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
     } catch (error) { next(error); }
   });
   function modelFailure(req, res) {
@@ -183,7 +200,7 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   app.put('/api/reminders/:id', authenticate, (req, res) => {
     const { date, subscription } = req.body ?? {};
     if (!sendPush) return res.status(503).json({ error: msg(req, 'Push notifications are not enabled on this server.', '服务器尚未开启通知推送。') });
-    if (!id.test(req.params.id) || typeof date !== 'string' || !day.test(date) || !validPush(subscription)) {
+    if (!id.test(req.params.id) || !validCalendarDay(date) || !validPush(subscription)) {
       return res.status(400).json({ error: msg(req, 'Could not schedule reminder. Check notification permission.', '无法登记提醒，请检查通知权限。') });
     }
     const entry = req.params.id;

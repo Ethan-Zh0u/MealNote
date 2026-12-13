@@ -13,6 +13,16 @@ const ocrFiles = {
 };
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep the framework cacheable across updates to the journal.
+        manualChunks(id) {
+          if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return 'react';
+        },
+      },
+    },
+  },
   plugins: [{
     name: 'journal-pwa',
     async generateBundle(options, bundle) {

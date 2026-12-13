@@ -18,6 +18,10 @@ export function setStoredLang(lang) {
   return next;
 }
 
+const decimalEn = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+const decimalZh = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+export const formatNumber = (value, lang = getLang()) => value == null ? '—' : (lang === 'zh' ? decimalZh : decimalEn).format(value);
+
 const nutrientNames = {
   en: {
     kcal: ['Calories', 'kcal'],
@@ -76,7 +80,7 @@ export function catalogName(item, lang = getLang()) {
 }
 
 export function localizeSkill(skill, lang = getLang()) {
-  if (lang !== 'zh') return skill;
+  if (lang !== 'zh' || !Object.hasOwn(skillTranslations.zh, skill.id)) return skill;
   const zh = skillTranslations.zh[skill.id];
   if (!zh) return skill;
   return {

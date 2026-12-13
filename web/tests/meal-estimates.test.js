@@ -8,6 +8,21 @@ import { recordsFor, saveRecord } from '../src/local.js';
 
 const day = '2026-12-09';
 const order = '肯德基劲脆鸡腿堡 小鸡米花 蛋挞一个 中可一杯';
+
+test('a broken-down dish never adds a second whole dish, but explicit sides survive',()=>{
+  const whole={name:'牛肉面',kind:'food',served:550,nutrition:{kcal:650}};
+  const noodles={name:'面条（半份）',kind:'food',served:100,nutrition:{kcal:130}};
+  const beef={name:'牛肉',kind:'food',served:100,nutrition:{kcal:190}};
+  const value={items:[whole,noodles,beef]};
+  const estimate=note=>cleanEstimate(value,'food',undefined,false,{note});
+  const components=estimate('牛肉面，吃一半面，牛肉全吃，不喝汤');
+  assert.deepEqual(components.map(i=>i.name),['面条（半份）','牛肉']);
+  assert.equal(components.reduce((sum,i)=>sum+i.nutrition.kcal,0),320);
+  assert.equal(estimate('牛肉面，另加半份面和一份牛肉').length,3);
+  assert.equal(estimate('').length,3);
+  const side=cleanEstimate({items:[whole,beef]},'food',undefined,false,{note:'牛肉面和牛肉'});
+  assert.equal(side.length,2);
+});
 const examples = [
   { name: '劲脆鸡腿堡', served: 220 },
   { name: '小鸡米花', served: 100 },
@@ -104,6 +119,55 @@ test('unavailable search uses a named equivalent beyond the local catalog and ap
   assert.equal(cola.kind, 'drink');
   assert.equal(intake(cola).fluid, 100);
   assert.equal(intake(cola).kcal, 42.5);
+});
+
+test('a few fries do not inherit the entire menu serving when food data describes a package',async()=>{
+  const name='甲牌薯条（五六根）';
+  const lookup={product:'甲牌薯条',matches:[{
+    fact:{id:'one',product:'甲牌薯条',text:'甲牌薯条 75g 226 kcal'},link:{url:'https://example.org/fries',title:'甲牌薯条'},
+  }]};
+  const raw={name,kind:'food',served:75,consumed:null,product:true,sourceMatch:'partial',sourceIds:['one'],nutrition:{kcal:226}};
+  for (const weight of [18,null,999]) {
+    let request;
+    const {ai}=mockMeal([{items:[raw]},data=>{request=data;return {items:[{id:0,grams:weight}]}}]);
+    const result=await ai.estimate({source:'text',kind:'food',lang:'zh',note:'晚餐和朋友分了甲牌薯条，我只吃了五六根'},lookup);
+    const item=estimatedItem(result.items[0]);
+    assert.equal(item.served,75);
+    assert.equal(item.consumed,weight===18?18:null);
+    assert.equal(item.sources.length,1);
+    assert.doesNotMatch(JSON.stringify(request),/朋友|晚餐|example\.org/);
+    if (weight===18) {
+      assert.equal(Math.round(intake(item).kcal),54);
+      assert.match(result.uncertainties.join(''),/估算/);
+    } else assert.equal(intake(item).kcal,null);
+  }
+  const {ai}=mockMeal([{items:[{...raw,consumed:20}]}]);
+  const stated=await ai.estimate({source:'text',kind:'food',note:'薯条五六根，称过了20克'},lookup);
+  assert.equal(estimatedItem(stated.items[0]).consumed,20);
+});
+
+test('an unrelated search result is not evidence even when returned by the right query',async()=>{
+  const { ai }=mockMeal([
+    {publicProduct:['甲牌汉堡','乙牌薯条']},
+    {items:['甲牌汉堡','乙牌薯条'].map((name,index)=>({
+      name,kind:'food',product:true,sourceMatch:'exact',served:100,nutrition:{kcal:270},
+      sourceIds:['web-source-'+(index+1)],
+    }))},
+  ],()=>Response.json({results:[{url:'https://example.org/burger',title:'甲牌汉堡',snippet:'甲牌汉堡每100克270千卡'}]}));
+  const {items}=await ai.estimate({kind:'both',source:'text',note:'甲牌汉堡和乙牌薯条'});
+  assert.deepEqual(items.map(item=>item.estimateTier),['verified','category_estimate']);
+  assert.equal(items[1].nutrition.kcal,312);
+  assert.deepEqual(items[1].sources,[]);
+});
+
+test('a different cup size, temperature or milk cannot verify a translated coffee',()=>{
+  for (const product of ['Large iced latte','Small hot latte','Small iced oat latte']) {
+    const matches=[{fact:{id:'one',product,text:product+' 180 kcal'},link:{url:'https://example.org/latte'}}];
+    const [item]=cleanEstimate({items:[{name:'小杯冰全脂奶拿铁',served:300,kind:'drink',product:true,
+      sourceMatch:'exact',sourceIds:['one'],nutrition:{kcal:180}}]},'drink',matches);
+    assert.deepEqual(item.sources,[],product);
+    assert.equal(item.estimateTier,'category_estimate');
+  }
 });
 
 test('drink options stay with their own serving, and a cola-flavored dish is still food', () => {

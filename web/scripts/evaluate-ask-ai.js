@@ -1,7 +1,6 @@
 import { createMealAI } from '../server/deepseek.js';
-import { resolveAction } from '../shared/journal-context.js';
 import { intake } from '../shared/nutrition.js';
-import { askCases, caseContext, expectedProposal } from '../tests/fixtures/ask-ai-cases.js';
+import { askCases, caseContext, caseProposals, expectedProposal } from '../tests/fixtures/ask-ai-cases.js';
 
 const key = process.env.DEEPSEEK_API_KEY?.trim();
 const model = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash';
@@ -38,38 +37,41 @@ if (!key) {
       requests.push({ stage, thinking: body.thinking?.type ?? 'off' });
       return fetch(url, request);
     } });
-    const { ask, settings, byId } = caseContext(testCase);
+    const context = caseContext(testCase);
+    const { ask } = context;
     const output = { id: testCase.id, model, question: ask.question, history: ask.history, expected: testCase.expect };
     const spend = () => {
       if (requests.length >= 8) throw new Error('Evaluation request limit reached');
     };
     try {
       const reply = await ai.ask({ ...ask, spend });
-      const draft = await resolveAction(reply, byId, (kind, note) =>
-        ai.estimate({ kind, note, source: 'text', lang: ask.lang, spend }), settings, ask.lang);
+      const drafts = await caseProposals(reply, context, (kind, note) =>
+        ai.estimate({ kind, note, source:'text', lang:ask.lang, spend }));
       output.answer = reply.answer ?? null;
       output.sources = reply.sources ?? [];
       output.reviewFlags = [];
-      if (draft) {
-        output.proposal = {
-          type: draft.type,
-          items: draft.items.map(item => ({
-            name: item.name, consumed: item.consumed, fraction: item.servingFraction,
-            nutrients: intake(item), sources: item.sources ?? [],
-          })),
-        };
-      } else if (reply.change || reply.action) {
+      output.proposals = drafts.map(draft => ({
+        type:draft.type,
+        items:draft.items.map(item => ({
+          name:item.name, served:item.served, consumed:item.consumed, fraction:item.servingFraction,
+          nutrients:intake(item), sources:item.sources ?? [], tier:item.estimateTier,
+        })),
+      }));
+      if (drafts.length) {
+        output.proposal = output.proposals[0];
+        if (drafts.length > 1) output.reviewFlags.push('Check all proposed actions before accepting this case');
+      } else if (reply.change || reply.action || reply.labelUpdate || reply.removeItem || reply.deleteEntry || reply.operations?.length) {
         output.error = 'The proposed action did not resolve against this case.';
         process.exitCode = 1;
       }
-      if (expectedProposal(testCase) !== draft?.type) output.reviewFlags.push('Unexpected answer or record proposal');
+      if (expectedProposal(testCase) !== output.proposal?.type) output.reviewFlags.push('Unexpected answer or record proposal');
       for (const amount of requiredAmounts[testCase.id] ?? []) {
         if (!amount.test(output.answer ?? '')) output.reviewFlags.push(`Check requested number and unit against ${amount}`);
       }
       const expectsSearch = ['product', 'research'].includes(testCase.classification.route) ||
         Boolean(testCase.classification.product && testCase.classification.route === 'preset');
       if (expectsSearch !== requests.some(request => request.stage === 'search')) output.reviewFlags.push('Check whether this case should use web search');
-      if (expectsSearch && !output.sources.length && !output.proposal?.items.some(item => item.sources.length)) {
+      if (expectsSearch && !output.sources.length && !output.proposals.some(step => step.items.some(item => item.sources.length))) {
         output.reviewFlags.push('Check whether the answer explains missing or unverified sources');
       }
     } catch (error) {

@@ -1,3 +1,6 @@
+import { storeSetting } from '../server/setting-store.js';
+import { storeRecord } from '../server/record-store.js';
+import { validCalendarDay } from '../shared/journal-date.js';
 import { createMealAI } from '../server/deepseek.js';
 
 const COOKIE_NAME = 'fittwin_journal';
@@ -6,9 +9,6 @@ const SESSION_TTL_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const SYNC_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const SYNC_KEY_RE = /^[a-zA-Z0-9_:-]{1,80}$/;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_RECORD_BYTES = 1_200_000;
-const MAX_SETTING_BYTES = 500_000;
 
 const enc = new TextEncoder();
 
@@ -318,32 +318,37 @@ export default {
         if (request.method === 'PUT') {
           const body = await readJsonBody(request);
           const record = body?.record;
-          if (!record || typeof record !== 'object' || Array.isArray(record) || typeof record.day !== 'string' || !DAY_RE.test(record.day)) {
+          if (!record || typeof record !== 'object' || Array.isArray(record) || !validCalendarDay(record.day)) {
             return jsonResponse({ error: msg(request, 'Invalid meal record.', '记录格式无效。') }, 400);
           }
           const updatedAt = validTimestamp(body.updatedAt ?? record.updatedAt);
           const stored = { ...record, id: recordId, account: session.user, updatedAt };
-          const serialized = JSON.stringify(stored);
-          if (serialized.length > MAX_RECORD_BYTES) {
-            return jsonResponse({ error: msg(request, 'This entry is too large to sync.', '这条记录太大，无法同步。') }, 413);
-          }
-          await env.DB.prepare(
-            `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
-             VALUES (?, ?, ?, ?, NULL, ?)
-             ON CONFLICT(username, id) DO UPDATE SET
-               day = excluded.day,
-               updated_at = excluded.updated_at,
-               deleted_at = NULL,
-               payload = excluded.payload
-             WHERE excluded.updated_at >= journal_records.updated_at
-               AND excluded.updated_at >= COALESCE(journal_records.deleted_at, 0)`,
-          ).bind(session.user, recordId, record.day, updatedAt, serialized).run();
-          return jsonResponse({ ok: true, updatedAt });
+          const result = await storeRecord(stored,
+            () => env.DB.prepare('SELECT updated_at, deleted_at, payload FROM journal_records WHERE username = ? AND id = ?')
+              .bind(session.user, recordId).first(),
+            async (day, stamp, serialized, expected) => {
+              const applied = await env.DB.prepare(
+                `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
+                 VALUES (?, ?, ?, ?, NULL, ?)
+                 ON CONFLICT(username, id) DO UPDATE SET
+                   day = excluded.day,
+                   updated_at = excluded.updated_at,
+                   deleted_at = NULL,
+                   payload = excluded.payload
+                 WHERE excluded.updated_at > journal_records.updated_at
+                   AND journal_records.deleted_at IS NULL
+                   AND journal_records.updated_at = ?`,
+              ).bind(session.user, recordId, day, stamp, serialized, expected).run();
+              return applied.meta.changes > 0;
+            });
+          if (result.status === 413) return jsonResponse({ error: msg(request, 'This entry is too large to sync.', '这条记录太大，无法同步。') }, 413);
+          if (result.status === 409) return jsonResponse({ error: msg(request, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') }, 409);
+          return jsonResponse({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
         }
         if (request.method === 'DELETE') {
           const body = await readOptionalJsonBody(request);
           const deletedAt = validTimestamp(body?.deletedAt);
-          await env.DB.prepare(
+          const applied = await env.DB.prepare(
             `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
              VALUES (?, ?, '', ?, ?, '{}')
              ON CONFLICT(username, id) DO UPDATE SET
@@ -352,6 +357,7 @@ export default {
                payload = '{}'
              WHERE excluded.deleted_at >= journal_records.updated_at`,
           ).bind(session.user, recordId, deletedAt, deletedAt).run();
+          if (applied.meta.changes === 0) return jsonResponse({ ok:true, refresh:true });
           return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
         }
       }
@@ -366,19 +372,24 @@ export default {
           return jsonResponse({ error: msg(request, 'Invalid setting value.', '设置内容无效。') }, 400);
         }
         const updatedAt = validTimestamp(body.updatedAt);
-        const serialized = JSON.stringify(body.value ?? null);
-        if (serialized.length > MAX_SETTING_BYTES) {
-          return jsonResponse({ error: msg(request, 'Settings payload is too large.', '设置数据太大。') }, 413);
-        }
-        await env.DB.prepare(
-          `INSERT INTO journal_settings (username, key, updated_at, payload)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(username, key) DO UPDATE SET
-             updated_at = excluded.updated_at,
-             payload = excluded.payload
-           WHERE excluded.updated_at >= journal_settings.updated_at`,
-        ).bind(session.user, key, updatedAt, serialized).run();
-        return jsonResponse({ ok: true, updatedAt });
+        const result = await storeSetting(key, { value:body.value, updatedAt },
+          () => env.DB.prepare('SELECT updated_at, payload FROM journal_settings WHERE username = ? AND key = ?')
+            .bind(session.user, key).first(),
+          async (stamp, serialized, expected) => {
+            const applied = await env.DB.prepare(
+              `INSERT INTO journal_settings (username, key, updated_at, payload)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT (username, key) DO UPDATE SET
+                 updated_at = excluded.updated_at,
+                 payload = excluded.payload
+               WHERE excluded.updated_at >= journal_settings.updated_at
+                 AND (? IS NULL OR journal_settings.updated_at = ?)`,
+            ).bind(session.user, key, stamp, serialized, expected, expected).run();
+            return applied.meta.changes === 1;
+          });
+        if (result.status === 413) return jsonResponse({ error:msg(request, 'Settings payload is too large.', '设置数据太大。') }, 413);
+        if (result.status === 409) return jsonResponse({ error:msg(request, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') }, 409);
+        return jsonResponse({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
       }
 
       if (request.method === 'POST' && url.pathname === '/api/estimate') {

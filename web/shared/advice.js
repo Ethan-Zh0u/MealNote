@@ -1,13 +1,14 @@
 // Adult reference values used by the daily nutrition screen.
 export const references = { protein: 60, carbs: 250, fat: 60, sugar: 90, fiber: 25, sodium: 2000, caffeine: 400 };
 
-export function dailyAdvice(summary, weight, waterGoal, lang = 'en') {
+export function dailyAdvice(summary, weight, waterGoal, lang = 'en', { specificOnly = false } = {}) {
   const zh = lang === 'zh';
   const value = key => summary[key].value;
   const present = key => summary[key].known > 0;
   const complete = key => present(key) && summary[key].known === summary[key].total;
   const proteinGoal = weight > 0 ? Math.max(40, Math.round(weight / 5) * 5) : references.protein;
   if (!['kcal', 'protein', 'carbs', 'fat', 'sugar', 'sodium', 'caffeine'].some(key => present(key) && value(key) > 0)) {
+    if (specificOnly) return [];
     return [zh
       ? '记录餐食后，这里会根据当天已填写的摄入量给出建议。'
       : 'Log a meal to see daily suggestions based on your recorded intake.'];
@@ -41,9 +42,10 @@ export function dailyAdvice(summary, weight, waterGoal, lang = 'en') {
   if (complete('carbs') && value('carbs') < 85 && value('kcal') >= 800) suggestions.push(zh
     ? '如果后续有运动，可以按平时的需求搭配主食或水果。'
     : 'If you plan to train later, consider adding grains or fruit as needed.');
-  if (waterGoal > 0 && value('fluid') < waterGoal / 2 && value('sodium') >= 1500) suggestions.push(zh
+  if (waterGoal > 0 && complete('fluid') && value('fluid') < waterGoal / 2 && value('sodium') >= 1500) suggestions.push(zh
     ? '饮水量还没有达到目标的一半，可以回看是否有饮水漏记。'
     : 'Fluid intake is still below half your goal. Check whether any water logs are missing.');
+  if (specificOnly) return suggestions;
   if (['protein', 'carbs', 'fat', 'sugar', 'fiber', 'sodium'].some(key => summary[key].known < summary[key].total)) {
     suggestions.push(zh
       ? '部分项目缺少营养值，当前小计只包含已有记录。'

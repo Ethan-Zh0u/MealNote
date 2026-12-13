@@ -1,4 +1,5 @@
-import { journalContext } from '../../shared/journal-context.js';
+import { journalContext, resolveOperations } from '../../shared/journal-context.js';
+import { reviewSteps } from '../../shared/conversation.js';
 import { fields } from '../../shared/nutrition.js';
 
 export const fixtureDay = '2026-12-06';
@@ -133,9 +134,15 @@ export function caseContext(testCase) {
   }
   clock.text = 'Current device date and time: 2026-12-06 19:15 (Asia/Shanghai).';
   const facts = skill ? data.facts.filter(fact => fact.id === 'note' || fact.id.startsWith('item-')) : data.facts;
-  return { settings, byId: data.byId, ask: { question: testCase.question, facts, history: testCase.history,
+  return { settings, byId: data.byId, current:options.current, ask: { question: testCase.question, facts, history: testCase.history,
     scope: options.current ? 'meal' : 'day', lang: testCase.id === 'B08' ? 'en' : 'zh',
     ...(skill ? { skill: JSON.stringify({ instruction: skill, fields: {} }) } : {}) } };
+}
+
+// Keep simulated and live evaluation on the same review path as Ask AI.
+export async function caseProposals(reply, {ask, settings, byId, current}, estimate) {
+  const operations = await resolveOperations(reply, byId, estimate, settings, ask.lang);
+  return reviewSteps(operations, current) ?? [];
 }
 
 export function scenarioSource(classification) {

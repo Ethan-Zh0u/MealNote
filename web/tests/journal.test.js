@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
+import { checkConcurrentMeal } from './fixtures/meal-sync.js';
 import 'fake-indexeddb/auto';
 import { createJournal } from '../server/app.js';
 import { openAccounts } from '../server/store.js';
@@ -82,6 +83,26 @@ async function verifySession(t, accounts) {
   assert.ok(remembered.expires > Date.now());
   assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
   assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true, sync: true });
+  const key = 'chat-day-2026-12-09';
+  const updates = await Promise.all(['a','b','c'].map((id,date) => request('/settings/' + key, {
+    method:'PUT', cookie, body:{ updatedAt:100, value:{ turns:[{id,date}] } },
+  })));
+  assert.deepEqual(updates.map(response=>response.status), [200,200,200]);
+  assert.equal((await Promise.all(updates.map(r=>r.json()))).filter(r=>r.refresh).length,2);
+  const { settings } = await (await request('/sync',{cookie})).json();
+  assert.deepEqual(settings[key].value.turns.map(turn=>turn.id), ['a','b','c']);
+  const putMeal = (name,updatedAt) => request('/records/lunch', { method:'PUT', cookie,
+    body:{ record:{ day:'2026-12-06',name },updatedAt } });
+  assert.equal((await putMeal('Milk',100)).status,200);
+  const olderDelete=await request('/records/lunch',{method:'DELETE',cookie,body:{deletedAt:90}});
+  assert.equal(olderDelete.status,200);
+  assert.equal((await olderDelete.json()).refresh,true);
+  await putMeal('Late retry',100);
+  assert.equal((await (await request('/sync',{cookie})).json()).records[0].name,'Milk');
+  assert.equal((await request('/records/lunch', { method:'DELETE', cookie, body:{deletedAt:200} })).status,204);
+  await putMeal('Late retry',200);
+  assert.deepEqual((await (await request('/sync',{cookie})).json()).records,[]);
+  await checkConcurrentMeal((path,options)=>request(path,{...options,cookie}));
   for (let i = 0; i < 31; i++) {
     const route = i % 2 ? '/ask' : '/estimate';
     const body = i % 2 ? { question: 'Test question', facts: [] } : { kind: 'food', note: 'Test meal' };
@@ -97,6 +118,14 @@ async function verifySession(t, accounts) {
   assert.equal(pushed.length, 1);
   assert.match(pushed[0].payload.url, /^\/\?day=2026-12-06&drink=/);
   assert.deepEqual(Object.keys(pushed[0].payload).sort(), ['body', 'tag', 'title', 'url']);
+  const recordPath=reminder.replace('reminders','records');
+  for (const deleted of [false,true]) {
+    await request(recordPath,{method:deleted?'DELETE':'PUT',cookie,
+      body:deleted?{deletedAt:300}:{updatedAt:200,record:{day:'2026-12-06',pending:false,name:'Water'}}});
+    await request(reminder, { method:'PUT',cookie,body:{date:'2026-12-06',subscription}});
+    await new Promise(resolve=>setTimeout(resolve,35));
+    assert.equal(pushed.length,1,'a delayed reminder must not notify after confirmation or deletion');
+  }
   const logout = await request('/auth/logout', { method: 'POST', cookie });
   assert.equal(logout.status, 204);
   assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
@@ -114,6 +143,12 @@ test('registration, persistent sign-in, logout and reminder contracts', async t 
       return true;
     },
   });
+});
+
+test('account API and concurrent meal edits work with SQLite', async t => {
+  const accounts = await openAccounts('', { sqlitePath:':memory:' });
+  t.after(() => accounts.close());
+  await verifySession(t, accounts);
 });
 
 test('account API works with PostgreSQL', { skip: !process.env.TEST_DATABASE_URL }, async t => {

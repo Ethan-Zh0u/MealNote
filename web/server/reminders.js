@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export function reminders(path, send, wait = 20 * 60_000) {
+export function reminders(path, send, wait = 20 * 60_000, shouldSend) {
   const jobs = new Map();
   const timers = new Map();
   if (path) {
@@ -37,7 +37,9 @@ export function reminders(path, send, wait = 20 * 60_000) {
     timers.set(key, setTimeout(async () => {
       if (jobs.get(key) !== job) return;
       try {
-        if (Date.now() <= job.expires) await send(job.subscription, job.payload);
+        if (Date.now() <= job.expires && (!shouldSend || await shouldSend(key)) && jobs.get(key) === job) {
+          await send(job.subscription, job.payload);
+        }
         if (jobs.get(key) === job) update(key, null);
       } catch (error) {
         if (jobs.get(key) !== job) return;
