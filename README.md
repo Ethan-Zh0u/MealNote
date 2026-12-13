@@ -5,7 +5,7 @@
 <h1 align="center">FitTwin Food Journal</h1>
 
 <p align="center">
-  A mobile-first PWA for logging daily meals, drinks, water, and sports supplements with AI photo estimates, on-device label OCR, and conversational Ask AI.
+  Tell MealNote what you ate, check the portions and save the meal to your FitTwin journal. You can also take a photo, scan a nutrition label or choose foods by hand.
 </p>
 
 <p align="center">
@@ -17,7 +17,8 @@
 
 <p align="center">
   <a href="#try-it-on-your-phone">Live Demo</a> ·
-  <a href="#run-locally-with-your-own-deepseek-api-key">Run Locally (BYO Key)</a> ·
+  <a href="#log-a-meal-with-ask-ai">Try Ask AI</a> ·
+  <a href="#run-locally">Run locally</a> ·
   <a href="#install-as-a-phone-app">Install PWA</a> ·
   <a href="#features-at-a-glance">Features</a> ·
   <a href="#illustrated-walkthrough">Walkthrough</a>
@@ -27,45 +28,28 @@
 
 ## Try it on your phone
 
-| Access | Details |
-| :--- | :--- |
-| **Personal live instance** | https://fittwin-journal.fittwin-mealnote.workers.dev (author's personal deployment, open to try) |
-| **Languages** | Defaults to English with a one-tap Chinese switch at the top |
-| **Account & sync** | Open sign-up with your own username and password (no invite code required). Entries and settings sync across your devices and remain viewable offline. |
-| **Self-hosting** | Want your own private instance and quota? [Run locally with your own DeepSeek API key](#run-locally-with-your-own-deepseek-api-key) in under a minute. |
+[Open FitTwin Food Journal](https://fittwin-journal.fittwin-mealnote.workers.dev) in Safari on iPhone or Chrome or Edge on Android. Create an account with a username and password. The app opens in English. Tap **中文** at the top to switch languages.
 
-> [!NOTE]
-> Opening from mainland China requires a VPN or proxy before visiting `*.workers.dev`. Use **Safari** on iPhone or **Chrome / Edge** on Android rather than WeChat's built-in browser. Without a proxy on a restricted network, the page can stall while connecting.
+The demo runs on the author's personal instance. Entries and settings sync to your account. Use sample meals to try it out, or [run your own copy](#run-locally). If your network blocks `workers.dev`, open the link in a standalone browser on a network that allows it.
 
-## Run locally with your own DeepSeek API key
+### Log a meal with Ask AI
 
-You can run the full app on your own machine with **Node.js >= 24.10.0** and your own DeepSeek API key. No external database is required: if `DATABASE_URL` is empty, the server automatically uses Node's built-in SQLite (`web/data/journal.sqlite`) and generates a local session secret.
+On the home screen, type in **What did you have?** and tap **Send**. Try this conversation with an internet connection and AI enabled.
 
-```sh
-git clone https://github.com/Ethan-Zh0u/MealNote.git
-cd MealNote/web
-npm install
-cp .env.example .env
-```
+| Send this message | What to check |
+| --- | --- |
+| Can you log two boiled eggs and a glass of water for lunch yesterday? | Ask AI keeps the eggs with lunch and asks how much water you drank. |
+| Actually, only one egg was mine. | The portion changes to one egg. You can still answer the water question. |
+| The glass was 400 ml, I left a quarter of it. | The preview shows one egg and 300 mL of water for yesterday's lunch. |
+| Save it. | Open yesterday in the calendar. Both items should appear in a single lunch entry. |
 
-Open `web/.env` and add your DeepSeek API key:
+You can also tap **Save to journal**. While the preview is open, `Don't save yet` keeps it available to edit. `Cancel` discards it. Asking `What if I had another glass?` leaves the journal unchanged.
 
-```env
-DEEPSEEK_API_KEY=sk-your-deepseek-api-key
-```
-
-Build and start the server:
-
-```sh
-npm run build
-npm start
-```
-
-Then open **http://localhost:8787** in your browser. Without `DEEPSEEK_API_KEY`, manual logging, label OCR, and local storage still work, while AI photo estimates and Ask AI stay disabled.
+To add something to a past date, select the date first. Check **Logging to** above the input, then use Ask AI or a logging button. Tap **Today** to return.
 
 ### Install as a phone app
 
-Add FitTwin to your home screen to run it full-screen like a native app:
+Add the journal to your home screen, then sign in with your existing account.
 
 <table>
   <tr>
@@ -76,7 +60,7 @@ Add FitTwin to your home screen to run it full-screen like a native app:
     <td valign="top">
       <ol>
         <li>Open the live URL in <b>Safari</b> and wait for the page to render.</li>
-        <li>Tap <b>Share</b> in the bottom toolbar.</li>
+        <li>Tap <b>Share</b>.</li>
         <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
         <li>Tap <b>Add</b> and launch FitTwin from your home screen.</li>
       </ol>
@@ -84,40 +68,50 @@ Add FitTwin to your home screen to run it full-screen like a native app:
     <td valign="top">
       <ol>
         <li>Open the live URL in <b>Chrome</b> or <b>Edge</b> and wait for the page to render.</li>
-        <li>Tap the browser menu (three dots) in the top-right corner.</li>
+        <li>Open the browser menu.</li>
         <li>Select <b>Install app</b> or <b>Add to Home screen</b>.</li>
-        <li>Or after signing in, open <b>Settings → Install web app</b>.</li>
+        <li>If your browser offers it, you can also use <b>Settings → Install web app</b>.</li>
       </ol>
     </td>
   </tr>
 </table>
 
-Once signed in online, you can browse and edit saved entries offline. AI photo estimates and open Ask AI questions require an internet connection.
+After signing in online, you can review saved entries and edit them offline on that device. Reconnect to sync. If an update fails, open **Settings → Sync now**.
 
 ## Features at a glance
 
-<table>
-  <tr>
-    <td valign="top" width="50%">
-      <h3>Photo &amp; Label Logging</h3>
-      Snap one overhead shot or use <b>Two angles</b> (overhead + side) for AI meal estimation. Scan printed nutrition tables on-device with OCR, upload order screenshots, or pick from the built-in food and drink catalog.
-    </td>
-    <td valign="top" width="50%">
-      <h3>Context-Aware Ask AI</h3>
-      Edit portions in plain language (<code>"I ate half the rice"</code>), save one-tap drink shortcuts, plan meals around workouts with DeepSeek thinking mode, and check cited brand labels or sports nutrition research.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top" width="50%">
-      <h3>Hydration &amp; Supplements</h3>
-      Log water with quick vessel buttons, undo the latest water entry, estimate bottle volume from a photo, or track pending drinks. Log <b>Protein powder</b>, <b>Creatine</b>, and <b>Energy gel</b> by scoop, serving, or grams.
-    </td>
-    <td valign="top" width="50%">
-      <h3>Daily Nutrition Overview</h3>
-      Track all 7 daily metrics in one row on the home screen (protein, carbs, fat, fiber, sugar, sodium, caffeine). Open <b>Daily nutrition</b> for reference scales and caffeine sources. A dash marks unknown values; an asterisk marks partial totals.
-    </td>
-  </tr>
-</table>
+| I want to… | Where to start |
+| --- | --- |
+| Repeat a meal | Open **Usuals & recent meals**, choose an entry and check the portions. Use a multiplier such as **0.5×** for half of every item, then tap **Log this intake**. |
+| See today's totals | The home screen shows calories, protein and fluids. Tap **Nutrition** for the full breakdown. Unknown values stay separate from measured zeroes. |
+| Finish a drink later | When logging one drink for today, choose **Confirm amount later**. Open **Pending drinks** and enter what you drank. The drink counts towards totals after confirmation. |
+| Add water | Choose a quick amount under **Water**, enter a custom amount or use a photo to estimate the container size. Check how much you drank before saving a photo estimate. |
+| Record a supplement | Open **Supps**. Pick a saved recipe or enter the label values and the amount you took. Saving a recipe alone leaves daily totals unchanged. |
+| Plan the next meal | Use **Next meal ideas** or ask a question about the selected day. You can return to earlier conversations through **Chat history**. |
+
+## Run locally
+
+Use Node.js 24.10.0 or newer. The public copy lives inside the FitTwin research repository. The following commands check out just the MealNote project.
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/Nitto793/FitTwin_Ressearch.git
+cd FitTwin_Ressearch
+git sparse-checkout set PredictionEngine/Ethan/MealNote
+cd PredictionEngine/Ethan/MealNote/web
+```
+
+If you already have the standalone MealNote repository, start in its `web/` directory. Install the locked dependencies and create a local configuration file on first use.
+
+```sh
+npm ci
+cp -n .env.example .env
+npm run build
+npm start
+```
+
+Open [localhost:8787](http://localhost:8787). The server creates a local session secret and a SQLite database at `web/data/journal.sqlite` when `DATABASE_URL` is empty.
+
+Manual entry, on-device label recognition and common Ask AI commands work without a model key. Try `Log 300 mL of water`. For photo estimates, product searches and open-ended questions, set `DEEPSEEK_API_KEY` in `web/.env` and restart the server. Keep that file private.
 
 ## Illustrated walkthrough
 
@@ -125,7 +119,7 @@ Once signed in online, you can browse and edit saved entries offline. AI photo e
 
 ```mermaid
 flowchart TD
-    Food["Food → Take photo"] --> Framing{"Single or Two angles?"}
+    Food["Photo"] --> Framing{"Single or Two angles?"}
     Framing -->|Single| Overhead["Take one overhead photo"]
     Framing -->|Two angles| Pair["Take an overhead photo, then a side photo"]
     Overhead --> Review["Review photos → Identify food"]
@@ -134,32 +128,46 @@ flowchart TD
     Estimate --> Save["Save to journal"]
 ```
 
-| Step 1: Overhead shot | Step 2: Side shot in **Two angles** mode |
+| Frame the plate | Hold the phone steady |
 | :---: | :---: |
 | <img src="./web/src/assets/plate.png" width="260" alt="Line drawing of a plate with rice and vegetables"> | <img src="./web/src/assets/grip.png" width="260" alt="Line drawing of a hand holding a phone with its camera facing down"> |
-| Hold the phone directly above the plate so the whole meal fits in the frame. | Keep the plate in place, move the phone to the side, and aim the lens at the same serving. |
+| Start directly above the plate and keep the whole meal in view. | For **Two angles**, leave the plate in place and take a second photo from the side. |
 
-1. Tap **Food** or **Drinks** below the calendar (when browsing a past date, top buttons default to today; use the backfill bar below them to add to a past date).
-2. Take one or two photos, crop or rotate if needed, then tap **Identify food** or **Identify drink**.
-3. Keep the items you actually had checked. To adjust an amount before saving, open **Ask AI**, state the portion, and tap **Apply to preview**.
-4. Tap **Save to journal**. For an existing picture, use **Food → Photos & orders → Meal photo**.
+1. Tap **Photo**. Choose **Single** or **Two angles**. Crop or rotate the photos if needed.
+2. Tap **Identify food**. Check the selected items and tap a row to adjust its portion. If you use **Ask AI** to change a portion, tap **Apply to preview** to return to the estimate.
+3. Tap **Save to journal**. For an existing photo or order screenshot, use **Food → Photo or order** and choose **Meal photo** or **Order / receipt**.
 
-### 2. Correct a portion or save a drink shortcut with Ask AI
+### 2. Correct a saved meal
 
 ```mermaid
-flowchart LR
-    Entry["Open saved meal"] --> Ask["Ask AI → State actual portion"]
-    Ask --> Preview["Review before/after card"]
-    Preview --> Confirm["Confirm change"]
-    Confirm --> Details["Updated in Meal details"]
+flowchart TD
+    Open["Open the saved meal"] --> Method{"How do you want to edit it?"}
+    Method -->|Ask AI| Ask["Change the rice to 120 g"]
+    Ask --> Check["Check the old and new amounts"]
+    Check --> Confirm["Confirm change"]
+    Method -->|By hand| Row["Tap the rice and edit its portion"]
+    Row --> Save["Save changes"]
+    Confirm --> Updated["Check the original entry and the daily totals"]
+    Save --> Updated
 ```
 
-- **Adjust a meal**: Open a saved entry, tap **Ask AI**, and type `"Change the rice I ate to 120 g"`. Review the before/after card and tap **Confirm change**.
-- **Save a drink shortcut**: In **Drinks**, ask `"Save a large Luckin Americano as a shortcut"` and tap **Save shortcut**. Next time, one tap in **Drinks** or **Water** logs the full cup.
-- **Plan around training**: Open **Today's advice** and ask `"What if I lift tonight?"` or `"What should I have for dinner?"`. Ask AI uses your selected date, device time, recorded totals, recent 7-day summary, and up to four recent turns.
+If you logged two lattes, identify the cup by time. For example, send `I only drank half of the afternoon latte.` With two 350 mL cups, the saved total stays at 700 mL until you confirm. The revised total is 525 mL. The morning cup stays at 350 mL.
 
-> [!TIP]
-> Only public product names or general research topics are sent to web search. Open the source links below an answer or preview to inspect cited labels, and run built-in or imported JSON skills from **Meal breakdown**.
+To remove a single food, check the name on the removal button before tapping it. Typing `Save` cannot confirm a deletion. Choose **Keep entry** to cancel the removal.
+
+### 3. Check the source and the portion
+
+For a burger, fries and a drink, check each line separately. A published menu may describe a whole packet of fries. If you ate only a few, the journal needs a portion estimate or a weight before it can scale the menu values. A **Category estimate** uses a similar food or drink when exact product data is missing.
+
+Open **Item nutrition & sources** in a saved meal with several items to review the figures. If you have the package, use **Scan label** and check whether the values refer to one serving, 100 g or 100 mL.
+
+### 4. Save a shortcut for a regular drink
+
+In Ask AI, send `Save a large iced Americano as a shortcut`. Check the cup size and nutrition, then tap **Save shortcut**. This adds the drink to **Drinks → My drinks** without logging it.
+
+Tapping a shortcut in **My drinks** logs one full cup immediately. If you only drank half, open the entry and tell Ask AI `I only drank half.` Check the revised amount before confirming.
+
+For a closer look at a meal, open **History and meal tools** in the entry. Manage built-in and imported skills in **Settings → Skill library**.
 
 ## Development & deployment
 
@@ -170,37 +178,36 @@ flowchart LR
 | `web/src/` | React frontend, bilingual UI strings, local IndexedDB storage, cloud sync client, and client-side OCR |
 | `web/shared/` | Shared nutrition math, food and drink catalogs, daily advice, context builder, and built-in skills |
 | `web/worker/` | Cloudflare Worker entrypoint ([web/worker/index.js](web/worker/index.js)) backed by D1 (`fittwin-journal-db`) and static assets |
-| `web/server/` | Node.js and Express server ([web/server/start.js](web/server/start.js)) backed by PostgreSQL with optional Web Push |
+| `web/server/` | [Node.js and Express server](web/server/start.js) with SQLite or PostgreSQL and optional Web Push |
 | `web/tests/` | Node test suite covering storage, sync, nutrition rules, Ask AI scenarios, API contracts, and the Worker |
-| `scripts/publish-public.sh` | Exports `README.md`, `LICENSE`, and `web/` from a committed revision, runs hygiene/build/test checks, and syncs to `Nitto793/FitTwin_Ressearch` |
+| `scripts/publish-public.sh` | Available in the standalone repository. Checks the export and syncs the project to the public repository. |
 
 ### Local development & testing
 
-Run from `web/` with Node.js `>=24.10.0`:
+From `web/`, run the full suite or focus on conversation and review behavior.
 
 ```sh
-npm install
-npm run build
 npm test
+node --test tests/spoken-turns.test.js tests/ask-shortcuts.test.js tests/review-flow.test.js
 ```
 
-By default, `npm start` stores accounts, records, and settings in a local SQLite file (`web/data/journal.sqlite`). For multi-user PostgreSQL production deployments, set `DATABASE_URL` and `SESSION_SECRET` in `web/.env`. Without `DATABASE_URL`, `npm test` skips the PostgreSQL integration test while running the rest of the suite.
+The tests simulate model and search responses. Set `TEST_DATABASE_URL` to a disposable PostgreSQL database to include the account integration test. The running server uses `DATABASE_URL` and `SESSION_SECRET` for PostgreSQL. See the [developer guide](web/README.md) for the request flow and test fixtures.
 
-### Production deploy & public sync
+### Deployment and public sync
 
-Deploy the Cloudflare Worker (`fittwin-journal`, configured in [web/wrangler.jsonc](web/wrangler.jsonc)) from `web/`:
+The hosted app uses a Cloudflare Worker and D1. Before deploying your own copy, configure your Worker name and D1 binding in [web/wrangler.jsonc](web/wrangler.jsonc). Set `SESSION_SECRET` and `DEEPSEEK_API_KEY` as Worker secrets. Set `JOURNAL_INVITE_CODE` to restrict sign-up. The hosted version supports pending drinks. Web Push reminders require the Node server with VAPID configured.
 
 ```sh
+# From web/
+npm run build
 npx wrangler deploy
 ```
 
-Set `DEEPSEEK_API_KEY` and `SESSION_SECRET` as Cloudflare Worker secrets before deploying (optionally set `JOURNAL_INVITE_CODE` if you want invite-only sign-up). To sync committed changes (`README.md`, `LICENSE`, and `web/`) to `PredictionEngine/Ethan/MealNote` on `Nitto793/FitTwin_Ressearch` (`main`), run from the repository root:
+The maintainer runs the following command from the standalone repository root to verify a committed export of `README.md`, `LICENSE` and `web/`. Omit `--dry-run` to publish that revision to `PredictionEngine/Ethan/MealNote` on the public `main` branch.
 
 ```sh
-./scripts/publish-public.sh
+bash scripts/publish-public.sh "$(git rev-parse HEAD)" --dry-run
 ```
-
-Pass `--dry-run` to run the export, hygiene checks, clean `npm ci`, `npm run build`, and `npm test` without pushing.
 
 ## Roadmap: local diet & nutrition literature RAG
 

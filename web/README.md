@@ -7,14 +7,14 @@ For the full overview, live demo link, phone installation guide, walkthrough, an
 ## Quick commands (Node.js >= 24.10.0)
 
 ```sh
-npm install
-cp .env.example .env   # add DEEPSEEK_API_KEY for AI features
+npm ci
+cp -n .env.example .env  # optional DEEPSEEK_API_KEY for model requests
 npm run build
 npm test
 npm start              # http://localhost:8787
 ```
 
-Deploy the Cloudflare Worker (`fittwin-journal`):
+Configure your Worker name, D1 binding and [deployment secrets](../README.md#deployment-and-public-sync) before deploying.
 
 ```sh
 npx wrangler deploy
@@ -41,8 +41,9 @@ npx wrangler deploy
    Tapping a row opens its portion editor. Edits to multiple rows in the
    same meal take one confirmation.
 4. [Review recovery](src/reviewRecovery.js) uses tab storage on reload for
-   a single new meal from the home chat. It requires another confirmation.
-   Unsent text, deletions and multi-step reviews stay out of this checkpoint.
+   pending new meals from the home chat. It skips entries that are already
+   saved and asks you to confirm each remaining meal. The checkpoint excludes
+   unsent text, photos, edits to existing entries and deletions.
    [Editor drafts](src/RecordEditor.jsx) are separate and use IndexedDB.
 
 ### Add a supplement type
@@ -111,6 +112,7 @@ another device changes the stored version during the merge.
 Use Node.js 24.10 or newer from this directory.
 
 ```sh
+node --test tests/spoken-turns.test.js tests/ask-shortcuts.test.js tests/turn-planning.test.js
 node --test tests/recipes.test.js tests/conversation-ui.test.js tests/quick-entry.test.js
 node --test tests/review-flow.test.js tests/record-input.test.js tests/pending-drink.test.js
 node --test tests/setting-sync.test.js tests/sync.test.js
