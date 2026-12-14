@@ -133,7 +133,7 @@ export function ChatTurn({ question, original, status, recent, anchor, children,
     </p>
     <div className={'reply-line ' + variant} role={waiting ? 'status' : undefined}>
       <AskMark state={status} />
-      {waiting ? <span>{tr('Thinking…', '正在整理…')}</span> : <div className="reply-body">{children}</div>}
+      {waiting ? <span>{tr('Thinking…', '正在思考…')}</span> : <div className="reply-body">{children}</div>}
     </div>
     {actions}
   </article>;

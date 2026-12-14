@@ -88,10 +88,13 @@ test('Ask AI opens the conversation with the unsent home draft and returns it wi
   assert.equal((await recordsFor(account)).length,0);
 });
 
-test('opening the daily conversation displays the full wave without sending a question', async t => {
+test('opening the daily conversation displays three evenly spaced orbits without sending a question', async t => {
   await conversation(t, () => assert.fail('opening Ask AI must not send a request'));
-  await until(() => host.querySelector('.welcome-intro .ask-wave'));
-  assert.equal(host.querySelectorAll('.welcome-intro .ask-wave path').length, 11);
+  await until(() => host.querySelector('.welcome-intro .ask-atom'));
+  const tracks = host.querySelectorAll('.welcome-intro .orbit-track');
+  assert.deepEqual(Array.from(tracks, track => track.style.transform),
+    ['rotate(0deg)', 'rotate(120deg)', 'rotate(240deg)']);
+  assert.equal(host.querySelectorAll('.welcome-intro .orbit-light').length, 3);
 });
 
 test('a receipt can answer a follow-up and a day query counts every saved meal',async t=>{
@@ -652,7 +655,7 @@ test('the pending, preview and saved reply share a single mark and do not replay
   const origin = host.querySelector('.chat-turn .ask-mark');
   const question = host.querySelector('.user-message');
   assert.equal(origin.dataset.state,'thinking');
-  assert.ok(origin.querySelector('.ask-wave'));
+  assert.ok(origin.querySelector('.ask-atom'));
   await act(async()=>resolve(mixedLunch));
   assert.equal(host.querySelector('.proposal .ask-mark'),origin);
   assert.equal(origin.dataset.state,'preview');

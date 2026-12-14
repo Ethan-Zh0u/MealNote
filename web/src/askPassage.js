@@ -1,3 +1,5 @@
+import { fanFrames, passageMs, sampleMotion } from './askMotion.js';
+
 // Capture geometry instead of a screenshot. The journal keeps the original screen (including
 // scroll position and drafts) mounted while the new conversation loads.
 const canTravel = () => !!document.body.animate &&
@@ -24,7 +26,7 @@ export function playPassage(origin, reverse = false) {
   if (!stage) return;
   const { screen, bounds, x, y, width } = origin;
   const { innerWidth:w, innerHeight:h } = window;
-  const duration = reverse ? 420 : 750;
+  const duration = passageMs;
   let observer;
   let done = false;
   const animations = [];
@@ -56,6 +58,9 @@ export function playPassage(origin, reverse = false) {
 
   window.addEventListener('orientationchange', finish);
   stage.setAttribute('data-active', '');
+  for (const animation of stage.getAnimations({ subtree:true })) {
+    if (animation.animationName === 'orbit-spin') animation.startTime = 0;
+  }
   if (!reverse) {
     screen.setAttribute('inert', '');
     screen.setAttribute('data-ask-source', '');
@@ -77,29 +82,18 @@ export function playPassage(origin, reverse = false) {
     const height = Math.ceil((upper ? y : h-y)*1.95 + 40);
     fan.style.height = height+'px';
     fan.style.top = (upper ? y-height : y-1)+'px';
-    const start = 'translateX('+button.left+'px) scale('+button.width/w+','+button.height*.62/height+')';
-    play(fan, [
-      { transform:start, opacity:0 },
-      { transform:start, opacity:1, offset:.045, easing:'cubic-bezier(.38,0,.28,1)' },
-      { transform:'translateX(0px) scale(1,.21)', offset:.31, easing:'cubic-bezier(.22,.36,.3,1)' },
-      { offset:.62, opacity:1 },
-      { transform:'translateX(0px) scale(1,1)', offset:.84 },
-      { transform:'translateX(0px) scale(1,1)', opacity:reverse ? 1 : 0 },
-    ]);
+    play(fan, fanFrames(button, w, height, reverse));
   }
 
   const travel = (cx, cy, size) =>
     'translate3d('+(cx-64)+'px,'+(cy-64)+'px,0) scale('+size/128+')';
   const route = aim => {
     const target = aim ?? { x:w/2, y:h*.29, width:88 };
-    const end = travel(target.x, target.y, target.width);
-    return [
-      { transform:travel(x,y,width), opacity:0 },
-      { transform:travel(x,y,width), opacity:1, offset:.075, easing:'cubic-bezier(.42,0,.25,1)' },
-      { transform:travel(w/2,y+(target.y-y)*.65,Math.min(248,w*.62)), offset:.44, easing:'cubic-bezier(.2,.7,.25,1)' },
-      { transform:end, offset:.79, opacity:1 },
-      { transform:end, opacity:reverse ? 1 : 0 },
-    ];
+    return sampleMotion((p, t) => ({
+      transform: travel(x+(target.x-x)*p, y+(target.y-y)*p-11*Math.sin(Math.PI*p),
+        width+(target.width-width)*p),
+      opacity: Math.min(1,t/.065,reverse ? 1 : (1-t)/.16),
+    }));
   };
   const chat = document.querySelector('[data-journal-page=ask]:not([hidden])');
   const flight = play(stage.querySelector('.ask-transit'), route(origin.landing));
@@ -107,7 +101,7 @@ export function playPassage(origin, reverse = false) {
     let target;
     const settle = () => {
       const mark = chat.querySelector('.welcome-intro .ask-mark, .ask-head-title .ask-mark');
-      if (!mark || target === mark || flight.currentTime >= duration*.44) return;
+      if (!mark || target === mark || flight.currentTime >= duration*.23) return;
       const rect = mark.getBoundingClientRect();
       if (!rect.width) return;
       target = mark;
