@@ -4,7 +4,7 @@ import { notificationSubscription, worker } from './api.js';
 import { useI18n } from './i18n.js';
 import { Meta, Top } from './ui.jsx';
 
-export function JournalSettings({ account, config, close, offline, syncState, sync, install, signOut, skills, guide }) {
+export function JournalSettings({ appUpdate, account, config, close, offline, syncState, sync, install, signOut, skills, guide }) {
   const { tr } = useI18n();
   const [notice, setNotice] = useState('');
   const [installHelp, setInstallHelp] = useState(false);
@@ -40,6 +40,19 @@ export function JournalSettings({ account, config, close, offline, syncState, sy
           <RefreshCw size={15} />{syncState === 'error' ? tr('Retry', '重试') : tr('Sync now', '立即同步')}
         </button>}
       </div>
+      {appUpdate?.version && <div className="setting">
+        <span>{tr('Version', '版本')} {appUpdate.version}
+          <small role="status">{{
+            checking: tr('Checking…', '正在检查…'),
+            current: tr('Up to date', '已是最新版'),
+            ready: tr('Return home after finishing drafts to update.', '新版已就绪，处理完草稿后返回首页即可更新。'),
+            error: tr('Update unavailable. Try again later.', '暂时无法更新，请稍后重试。'),
+          }[appUpdate.status]}</small>
+        </span>
+        <button className="text" type="button" disabled={appUpdate.status === 'checking'} onClick={appUpdate.check}>
+          <RefreshCw size={15} />{tr('Check for updates', '检查更新')}
+        </button>
+      </div>}
       <div className="setting"><span>DeepSeek</span>
         <small>{offline ? tr('Offline', '离线') : config.loading ? tr('Checking…', '正在检查…')
           : config.ai || config.questions ? tr('Configured', '已配置') : tr('Off', '未开启')}</small>

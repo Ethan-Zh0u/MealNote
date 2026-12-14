@@ -23,7 +23,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 }
 
 export const worker = 'serviceWorker' in navigator
-  ? navigator.serviceWorker.register('/sw.js').catch(() => null)
+  ? navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => null)
   : Promise.resolve(null);
 
 export async function notificationSubscription(publicKey) {

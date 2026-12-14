@@ -25,13 +25,17 @@ export default defineConfig({
   },
   plugins: [{
     name: 'journal-pwa',
+    enforce: 'post',
     async generateBundle(options, bundle) {
       const shell = ['/', '/manifest.webmanifest', '/journal-192.png', '/journal-512.png',
-        ...Object.keys(bundle).filter(name => name.startsWith('assets/')).map(name => '/' + name)];
+        ...Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name)];
       const template = await readFile(new URL('./service-worker.js', import.meta.url), 'utf8');
       // The shell is served cache-first, so the icon bytes take part in the cache name.
       const icon = await readFile(new URL('./public/journal-192.png', import.meta.url));
-      const version = createHash('sha256').update(template).update(JSON.stringify(shell)).update(icon).digest('hex').slice(0, 16);
+      const html = bundle['index.html'];
+      const version = createHash('sha256').update(template).update(JSON.stringify(shell)).update(icon).update(html.source).digest('hex').slice(0, 16);
+      html.source = html.source.replace('</head>', `  <meta name="journal-version" content="${version}">\n</head>`);
+      this.emitFile({ type:'asset', fileName:'version.json', source:JSON.stringify({ version }) });
       this.emitFile({ type: 'asset', fileName: 'sw.js', source:
         `const CACHE = ${JSON.stringify('fittwin-journal-' + version)};\nconst SHELL = ${JSON.stringify(shell)};\n${template}`,
       });

@@ -1,6 +1,9 @@
+self.addEventListener('message', event => {
+  if (event.data === 'journal-version') event.ports[0]?.postMessage(CACHE.slice(-16));
+});
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
-  await cache.addAll(SHELL);
+  await cache.addAll(SHELL.map(path => new Request(path, { cache:'reload' })));
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
@@ -14,7 +17,18 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate' && url.pathname === '/') {
-    event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/')));
+    event.respondWith((async () => {
+      const fallback = () => caches.match('/', { cacheName:CACHE });
+      try {
+        const response = await fetch(request, { cache:'no-store' });
+        if (response.status < 500) return response;
+        return await fallback() || response;
+      } catch (error) {
+        const cached = await fallback();
+        if (cached) return cached;
+        throw error;
+      }
+    })());
   } else if (SHELL.includes(url.pathname) || url.pathname.startsWith('/ocr/')) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);

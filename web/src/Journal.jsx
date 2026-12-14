@@ -1,3 +1,5 @@
+import { canSwitch } from './appUpdate.js';
+import { useAppUpdate } from './useAppUpdate.js';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Camera, ChevronDown, ChevronRight, Droplet, Image, PencilLine, ScanLine, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { api, notificationSubscription } from './api.js';
@@ -254,6 +256,7 @@ export function Journal({ account, signOut, offline }) {
   const [notice, setNotice] = useState('');
   const [install, setInstall] = useState(null);
   const [syncState, setSyncState] = useState('idle');
+  const appUpdate = useAppUpdate(canSwitch({ pages, askDrafts, localReady, syncState, offline }));
   const syncing = useRef(null);
   const syncAgain = useRef(false);
   const mounted = useRef(true);
@@ -798,7 +801,7 @@ export function Journal({ account, signOut, offline }) {
       } else if (page.type === 'skills') {
         screen = <Skills custom={settings.skills ?? []} close={close} save={updateSkill} />;
       } else if (page.type === 'settings') {
-        screen = <JournalSettings account={account} config={signedConfig} close={close} offline={offline}
+        screen = <JournalSettings appUpdate={appUpdate} account={account} config={signedConfig} close={close} offline={offline}
           syncState={syncState} sync={runSync} install={installApp} signOut={signOut}
           skills={() => push({ type:'skills' })} guide={() => push({ type:'guide' })} />;
       } else if (page.type === 'guide') {
