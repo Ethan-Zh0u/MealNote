@@ -3,33 +3,11 @@ import { ArrowUpRight, ChevronRight, PencilLine } from 'lucide-react';
 import { AskMark } from './AskMark.jsx';
 import { useI18n } from './i18n.js';
 
-// The upper point of the orbit is local midnight. Nearby entries share a
-// light, so a batch import cannot produce an unbounded number of elements.
-const MealOrbit = React.memo(function MealOrbit({ rows }) {
-  const lights = new Map();
-  for (const row of rows ?? []) {
-    if (row.pending || !Number.isFinite(row.created)) continue;
-    const date = new Date(row.created);
-    const minutes = date.getHours()*60 + date.getMinutes();
-    const slot = Math.floor(minutes/15);
-    if (!lights.has(slot)) lights.set(slot, row.kind === 'water' || row.kind === 'drink');
-  }
-  if (!lights.size) return null;
-  return <span className="meal-orbit">
-    {Array.from(lights, ([slot, fluid]) => {
-      const angle = slot * Math.PI/48;
-      return <i key={slot} className={fluid ? 'cool' : undefined} style={{
-        left: (50 + Math.sin(angle)*50) + '%', top: (50 - Math.cos(angle)*50) + '%',
-      }} />;
-    })}
-  </span>;
-});
-
-export function AskWelcome({ examples, templates, disabled, ask, fill, isDay, past, rows }) {
+export function AskWelcome({ examples, templates, disabled, ask, fill, isDay, past }) {
   const { tr } = useI18n();
   return <div className={'ask-welcome' + (isDay ? ' daily-welcome' : '')}>
     {isDay && <div className="welcome-intro">
-      <AskMark><MealOrbit rows={rows} /></AskMark>
+      <AskMark detailed />
       <h2>{past ? tr('What did you have that day?', '那天吃了什么？') : tr('What’s on your plate?', '今天想记点什么？')}</h2>
       <p>{tr('Describe a meal, change a portion or ask a question.', '说说吃了什么，也可以改份量、查营养。')}</p>
     </div>}

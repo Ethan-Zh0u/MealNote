@@ -1,6 +1,6 @@
 // Capture geometry instead of a screenshot. The journal keeps the original screen (including
 // scroll position and drafts) mounted while the new conversation loads.
-const canTravel = () => !!document.body.animate && !!window.DOMMatrixReadOnly &&
+const canTravel = () => !!document.body.animate &&
   !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function askOrigin() {
@@ -14,13 +14,8 @@ export function askOrigin() {
   const rect = anchor.getBoundingClientRect();
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
   if (x < 0 || x > window.innerWidth || y < 0 || y > window.innerHeight) return;
-  const orbit = mark?.querySelector('.ask-orbit');
-  const pose = orbit && new DOMMatrixReadOnly(getComputedStyle(orbit).transform);
-  return {
-    screen, bounds:screen.getBoundingClientRect(), x, y,
-    width: orbit ? orbit.offsetWidth * Math.hypot(pose.a, pose.b) : 72,
-    angle: pose ? Math.atan2(pose.b, pose.a) * 180/Math.PI : 0,
-  };
+  const button = anchor.closest('button')?.getBoundingClientRect() ?? rect;
+  return { screen, bounds:screen.getBoundingClientRect(), x, y, width:rect.width, button };
 }
 
 export function playPassage(origin, reverse = false) {
@@ -29,9 +24,7 @@ export function playPassage(origin, reverse = false) {
   if (!stage) return;
   const { screen, bounds, x, y, width } = origin;
   const { innerWidth:w, innerHeight:h } = window;
-  const span = Math.hypot(Math.max(x, w-x), Math.max(y, h-y));
-  const reach = 2.55 * span;
-  const duration = reverse ? 360 : 735;
+  const duration = reverse ? 420 : 750;
   let observer;
   let done = false;
   const animations = [];
@@ -45,8 +38,6 @@ export function playPassage(origin, reverse = false) {
     return animation;
   }
 
-  // Hold the original page in its viewport coordinates, behind the expanding
-  // shadow. It still has the hidden attribute and cannot receive input.
   function release() {
     if (reverse || !screen.hasAttribute('data-ask-source')) return;
     screen.removeAttribute('data-ask-source');
@@ -71,50 +62,43 @@ export function playPassage(origin, reverse = false) {
     screen.style.setProperty('--source-x', bounds.left + 'px');
     screen.style.setProperty('--source-y', bounds.top + 'px');
     screen.style.setProperty('--source-width', bounds.width + 'px');
-    play(document.querySelector('.ask-backdrop'), [
-      { opacity:1, offset:0 }, { opacity:1, offset:.57 }, { opacity:0, offset:.58 }, { opacity:0, offset:1 },
-    ]);
-    const pull = play(screen, [
-      { transform: 'scale(1)', opacity: 1, easing:'cubic-bezier(.55,0,.9,.55)' },
-      { transform: 'scale(.953)', opacity: .64, offset:.92 },
-      { transform: 'scale(.95)', opacity: 0 },
-    ], .61);
-    pull.onfinish = () => { if (!done) { observer?.disconnect(); release(); } };
+    const fade = [
+      { opacity:1, offset:0 }, { opacity:1, offset:.46 }, { opacity:0, offset:.59 }, { opacity:0, offset:1 },
+    ];
+    play(document.querySelector('.ask-backdrop'), fade);
+    play(screen, fade).onfinish = release;
   }
 
-  // Move the optical axis towards the centre as the viewer crosses the rim.
-  // The emitting ring and the dust use independent depths and accelerations.
-  const travel = (diameter, turn, progress = 0, destination) => {
-    const left = x + ((destination?.x ?? w/2)-x)*progress - 256;
-    const top = y + ((destination?.y ?? h*.36)-y)*progress - 256;
-    return 'translate3d(' + left + 'px,' + top + 'px,0) rotate(' + turn + 'deg) scale(' + diameter/512 + ')';
-  };
-  const launch = 'cubic-bezier(.58,0,.45,1)';
-  const drift = 'cubic-bezier(.16,.72,.2,1)';
-  play(stage.querySelector('.ask-horizon'), [
-    { offset:0, transform:travel(width*.24, 0), opacity:0 },
-    { offset:.11, transform:travel(width*.18, 0), opacity:1, easing:launch },
-    { offset:.61, transform:travel(reach, -19, .7), opacity:1, easing:drift },
-    { offset:.7, transform:travel(reach*1.03, -21, .8), opacity:1 },
-    { offset:1, transform:travel(reach*1.08, -25, 1), opacity:reverse ? 1 : 0 },
-  ]);
-  play(stage.querySelector('.ask-wake'), [
-    { offset:0, transform:travel(width*.7, 0), opacity:0 },
-    { offset:.16, transform:travel(width, 0), opacity:0, easing:launch },
-    { offset:.54, transform:travel(span*1.32, -14, .66), opacity:1, easing:drift },
-    { offset:1, transform:travel(span*2.6, -19, 1), opacity:0 },
-  ]);
-  // The welcome panel arrives after IndexedDB resolves. Retarget the last
-  // leg once, without polling, and keep the same animation clock.
-  const route = (aim) => {
-    const size = aim?.width ?? Math.min(450,w*.94);
-    const compact = size < 150;
+  // Align the seam with the tapped control. The two fans grow away from
+  // that seam, with enough overscan for the deepest trough to clear the edge.
+  const { button } = origin;
+  for (const upper of [true, false]) {
+    const fan = stage.querySelector(upper ? '.upper' : '.lower');
+    const height = Math.ceil((upper ? y : h-y)*1.95 + 40);
+    fan.style.height = height+'px';
+    fan.style.top = (upper ? y-height : y-1)+'px';
+    const start = 'translateX('+button.left+'px) scale('+button.width/w+','+button.height*.62/height+')';
+    play(fan, [
+      { transform:start, opacity:0 },
+      { transform:start, opacity:1, offset:.045, easing:'cubic-bezier(.38,0,.28,1)' },
+      { transform:'translateX(0px) scale(1,.21)', offset:.31, easing:'cubic-bezier(.22,.36,.3,1)' },
+      { offset:.62, opacity:1 },
+      { transform:'translateX(0px) scale(1,1)', offset:.84 },
+      { transform:'translateX(0px) scale(1,1)', opacity:reverse ? 1 : 0 },
+    ]);
+  }
+
+  const travel = (cx, cy, size) =>
+    'translate3d('+(cx-64)+'px,'+(cy-64)+'px,0) scale('+size/128+')';
+  const route = aim => {
+    const target = aim ?? { x:w/2, y:h*.29, width:88 };
+    const end = travel(target.x, target.y, target.width);
     return [
-      { offset:0, transform:travel(width, origin.angle), opacity:1 },
-      { offset:.105, transform:travel(width*.78, 0), opacity:1, easing:launch },
-      { offset:.48, transform:travel(Math.min(590,w*1.19), 18, .84), opacity:1, easing:drift },
-      { offset:compact ? .91 : .77, transform:travel(size, -5, 1, aim), opacity:1 },
-      { offset:1, transform:travel(size, -6, 1, aim), opacity:reverse ? 1 : 0 },
+      { transform:travel(x,y,width), opacity:0 },
+      { transform:travel(x,y,width), opacity:1, offset:.075, easing:'cubic-bezier(.42,0,.25,1)' },
+      { transform:travel(w/2,y+(target.y-y)*.65,Math.min(248,w*.62)), offset:.44, easing:'cubic-bezier(.2,.7,.25,1)' },
+      { transform:end, offset:.79, opacity:1 },
+      { transform:end, opacity:reverse ? 1 : 0 },
     ];
   };
   const chat = document.querySelector('[data-journal-page=ask]:not([hidden])');
@@ -123,13 +107,13 @@ export function playPassage(origin, reverse = false) {
     let target;
     const settle = () => {
       const mark = chat.querySelector('.welcome-intro .ask-mark, .ask-head-title .ask-mark');
-      if (!mark || target === mark || flight.currentTime >= duration*.48) return;
+      if (!mark || target === mark || flight.currentTime >= duration*.44) return;
       const rect = mark.getBoundingClientRect();
       if (!rect.width) return;
       target = mark;
       origin.landing = {
         x:rect.x + rect.width/2, y:rect.y + rect.height/2,
-        width:mark.querySelector('.ask-orbit').offsetWidth*.97,
+        width:rect.width,
       };
       flight.effect.setKeyframes(route(origin.landing));
     };

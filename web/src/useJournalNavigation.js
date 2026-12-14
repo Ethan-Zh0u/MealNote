@@ -21,15 +21,6 @@ export function useJournalNavigation(pages) {
   }, []);
 
   useLayoutEffect(() => {
-    if (!inChat) return;
-    const theme = document.querySelector('meta[name="theme-color"]');
-    if (!theme) return;
-    const paper = theme.content;
-    theme.content = '#080b13';
-    return () => { theme.content = paper; };
-  }, [inChat]);
-
-  useLayoutEffect(() => {
     const history = window.history;
     session.current ??= crypto.randomUUID();
     const id = session.current;

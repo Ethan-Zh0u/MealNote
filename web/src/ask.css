@@ -1,5 +1,3 @@
-/* The edge of the plate becomes an inclined disc. The front half rotates
-   independently of the light bent around the back of the shadow. */
 .ask-mark {
   display: inline-grid;
   position: relative;
@@ -10,60 +8,26 @@
   pointer-events: none;
   vertical-align: middle;
 }
-.ask-orbit {
-  position: absolute;
-  width: 210%;
-  aspect-ratio: 2;
-  background: center / 100% 100% no-repeat url('./assets/eclipse.webp');
-}
-.ask-plane {
-  position: absolute;
-  inset: 50% 0 -50%;
-  overflow: hidden;
-  transform-origin: 50% 0;
-  transform: rotate(-14deg) scaleY(.15);
-}
-.ask-plane > span {
-  position: absolute;
-  inset: -100% 0 0;
-  background: center / contain no-repeat url('./assets/matter.webp');
-}
-.ask-plane > span::after {
-  content: '';
-  position: absolute;
-  left: 65%; top: 46%; width: 4%; height: 8%;
-  background: radial-gradient(ellipse, #fff 0 5%, #ffe4b5 8%, #ffba6877 16%, transparent 65%);
-}
-.ask-orbit::after {
-  content: '';
-  position: absolute;
-  top: 56%; left: 39%;
-  width: 26%; height: 3%;
-  transform: translate(-50%, -50%) rotate(-14deg);
-  background: radial-gradient(ellipse, #fff 1%, #ffe5a6 7%, #ffb77380 15%, transparent 67%);
-}
+.ask-wave { width: 100%; color: #db401a; }
 .ask-heading .ask-wordmark, .ask-action, .catalog-miss .text:has(.ask-mark) {
-  --ink-soft: #c3cadb;
-  --clay: #ffdaaa;
-  color: #fff6e7;
-  overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  background: radial-gradient(ellipse at 13% 110%, #443731, transparent 60%), linear-gradient(115deg,#070910 36%,#1b2232);
-  border: 1px solid #242b3b;
-  box-shadow: inset 0 0 0 1px #ffffff0d, 0 2px 5px #26160822;
+  --ink-soft: #fff4e8;
+  --clay: white;
+  color: white;
+  background: linear-gradient(118deg,#ee5924,#bd3215);
+  border: 1px solid #cf411a;
+  box-shadow: 0 3px 8px #b539191b;
 }
+:is(.ask-wordmark,.ask-action,.catalog-miss) .ask-wave { color: white; }
 .ask-heading .ask-wordmark {
   min-height: 46px;
   padding: .16rem 1rem .16rem .6rem;
-  border-radius: .86rem;
   gap: .53rem;
   font-size: 1.04rem;
   font-weight: 550;
   letter-spacing: -.02em;
-  border-color: #252a39;
+  border-radius: 1rem;
 }
-.ask-wordmark .ask-mark { width: 2.45rem; }
-.ask-wordmark .ask-orbit { width: 225%; }
+.ask-wordmark .ask-mark { width: 2.1rem; }
 .ask-wordmark > span:last-child { position: relative; }
 .ask-action { column-gap: 1.2rem; padding-left: 1.25rem; }
 .ask-action .ask-title { font-size: 1.06rem; font-weight: 550; }
@@ -78,37 +42,10 @@
 @media (max-width: 350px) {
   .ask-heading .ask-wordmark { padding-inline: .44rem .68rem; }
 }
-
-/* Scope the night palette to the conversation, including proposals and tools. */
-:is(html, body):has([data-journal-page=ask]:not([hidden])) { background: #080b13; overflow-x: clip; }
-.conversation {
-  color-scheme: dark;
-  --paper: #080b13;
-  --sheet: #121823;
-  --ink: #faf6ee;
-  --ink-soft: #afb8cb;
-  --ink-faint: #94a3ba;
-  --clay: #ffce92;
-  --clay-deep: #ffdbaf;
-  --clay-wash: #2d2724;
-  --peach-line: #634c38;
-  --rule: #293241;
-  --rule-strong: #424e63;
-  --tray: #191f2a;
-  --lift: none;
-  color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  -webkit-tap-highlight-color: #ffc68022;
-}
-.conversation .primary, .conversation .ask-field .ai-send { color: var(--paper); box-shadow: none; }
-.conversation .primary.danger { color: #fff; background-color: #9f3036; border-color: #c34d54; }
-.conversation .ask-field .ai-send:disabled { color: #afbbcd; background: #273042; }
-.conversation .ask-field:focus-within { box-shadow: 0 0 0 3px #efb67711; }
-.conversation .screen-bar, .conversation .chat-composer { border-color: transparent; }
 .conversation .screen-bar .text, .conversation .day-context { font-size: .9rem; }
 .conversation .day-context {
   border: 1px solid var(--rule);
-  background: #0e141f;
+  background: var(--paper);
   border-radius: .94rem;
 }
 .ask-head-title { font-weight: 520; font-size: 1.08rem; letter-spacing: -.02em; }
@@ -117,65 +54,25 @@
 .conversation .ask-field textarea { padding-inline-start: .75rem; }
 .conversation .daily-welcome { gap: clamp(.75rem, 3.3svh, 2rem); margin: auto 0; }
 .conversation .welcome-intro { padding: 0; gap: .6rem; }
-.welcome-intro .ask-mark {
-  width: min(100%, 46svh, 28rem);
-  aspect-ratio: 2;
-  margin-block: -.5rem .1rem;
-}
-.welcome-intro .ask-orbit { width: 107%; }
-.meal-orbit {
-  position: absolute;
-  width: 68%; height: 57%;
-  border: 1px solid #fff1dc21;
-  border-radius: 50%;
-  transform: rotate(12deg);
-}
-.meal-orbit i {
-  position: absolute;
-  width: 3px; height: 3px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  color: #ffb763;
-  background: #fffaf5;
-  box-shadow: 0 0 3px 1px currentColor, 0 0 11px 2px currentColor;
-}
-.meal-orbit .cool { color: #86baff; }
 
-.welcome-intro { overflow: clip; overflow-clip-margin: 12px; }
+.welcome-intro .ask-mark { width: clamp(4rem,12svh,6.5rem); }
 .welcome-intro h2 { font-size: clamp(1.35rem, 5.8vw, 1.7rem); letter-spacing: -.03em; font-weight: 520; }
 .welcome-intro p { font-size: .9rem; }
 .conversation .prompts button {
-  background: linear-gradient(110deg, #151b28, #101520);
-  border-color: #2a3241;
-  box-shadow: inset 0 1px #ffffff05;
   border-radius: 1rem;
   padding: .8rem 1rem;
   min-height: 3.1rem;
   font-size: .95rem;
 }
-.conversation .prompts .template-chip {
-  background: linear-gradient(105deg, #302720, #201d1e);
-  border-color: #4c3e32;
-  font-size: .91rem;
-  padding-inline: .85rem;
-}
-.conversation .prompts button.template-chip svg:last-child { color: #ebc9a6; }
-.conversation .prompts button:not(.template-chip) svg { color: #99b0d9; }
 .conversation .reply-line { grid-template-columns: 2.3rem minmax(0,1fr); gap: .8rem; }
 .reply-line .ask-mark { width: 100%; margin-block: -.25rem; }
-.reply-line .ask-mark[data-state=saved] .ask-orbit { opacity: .45; }
-.ask-mark > svg { position: relative; width: 63%; color: #ffe0af; }
+
+.ask-mark[data-state=saved] .ask-wave { display: none; }
+.ask-mark > svg:not(.ask-wave) { width: 70%; color: var(--clay); }
 @media (max-height: 740px) {
-  .welcome-intro .ask-mark { width: min(84%, 34svh); }
   .conversation .daily-welcome { gap: .75rem; }
   .conversation .prompts button { min-height: 44px; padding-block: .58rem; }
 }
-@media (max-height: 600px) {
-  .welcome-intro .ask-mark { display: inline-grid; width: 9rem; }
-}
-
-/* A fixed surface carries the lens across the viewport. No scroll-sized
-   screenshots, per-frame React state, filters or animated layout properties. */
 .ask-passage {
   position: fixed;
   inset: 0;
@@ -186,18 +83,13 @@
   contain: strict;
 }
 .ask-passage[data-active] { visibility: visible; }
-.ask-backdrop + .ask-passage[data-active]:has(~ [data-ask-source]) { pointer-events: auto; }
-.ask-passage > div {
-  position: absolute; left: 0; top: 0;
-  width: 512px; height: 512px;
-}
-.ask-horizon {
-  background: center / contain url('./assets/horizon.webp') no-repeat,
-    radial-gradient(closest-side, #080b13 82.9%, #161823 83.7%, transparent 83.9%);
-}
-.ask-wake { background: center / contain url('./assets/wake.webp') no-repeat; }
+
+.wave-fan { position: absolute; width: 100%; left: 0; transform-origin: bottom left; }
+.wave-fan svg { display: block; width: 100%; height: 100%; }
+.wave-fan.lower { transform-origin: top left; }
+.wave-fan.lower svg { transform: rotate(180deg); }
+.ask-transit { position: absolute; top: 0; left: 0; width: 128px; }
 .ask-transit .ask-mark { width: 100%; }
-.ask-transit .ask-orbit { width: 100%; }
 [data-ask-source][hidden] {
   display: block !important;
   pointer-events: none;
@@ -226,42 +118,18 @@
     :is(.ask-wordmark, .ask-action):hover .ask-mark { transform: scale(1.12) rotate(-6deg); }
   }
   :is(.ask-wordmark, .ask-action):active .ask-mark { transform: scale(.91); transition-duration: .09s; }
-  :is(.ask-wordmark, .ask-action, .welcome-intro, .ask-head-title, .ask-transit, .ask-waiting) .ask-plane > span {
-    animation: accretion 14s linear infinite;
-  }
-  :is(.ask-wordmark, .ask-action, .welcome-intro, .ask-head-title) .ask-orbit {
-    animation: inclination 5.8s ease-in-out infinite alternate;
-  }
-  :is(.ask-wordmark, .ask-action, .welcome-intro, .ask-waiting) .ask-orbit::after {
-    animation: glint 5s ease-in-out infinite;
-  }
-  .ask-mark[data-state=thinking] .ask-plane > span { animation-duration: 2.4s; }
-  .ask-mark[data-state=thinking] .ask-orbit { animation: resonance 1.8s ease-in-out infinite; }
-  .ask-mark[data-state=thinking] .ask-orbit::after { animation-duration: 1.4s; }
+
+  .ask-mark[data-state=thinking] .ask-wave { animation: wave-pulse .85s ease-in-out infinite alternate; }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .prompts button {
-    animation: orbit-arrive .24s var(--ease) .46s backwards;
+    animation: wave-arrive .24s var(--ease) .42s backwards;
   }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .prompts button:nth-child(n+3) {
-    animation-delay: .5s;
+    animation-delay: .46s;
   }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .chat-composer {
-    animation: orbit-arrive .22s var(--ease) .47s backwards;
+    animation: wave-arrive .22s var(--ease) .47s backwards;
   }
-  .meal-orbit { animation: orbit-drift 7s ease-in-out infinite alternate; }
-  .ask-passage:not([data-active]) .ask-plane > span { animation: none; }
+
 }
-@keyframes orbit-arrive { from { opacity: 0; transform: translateY(14px); } }
-@keyframes accretion { to { transform: rotate(1turn); } }
-@keyframes orbit-drift { to { transform: rotate(4deg); } }
-@keyframes inclination {
-  from { transform: rotate(-6deg) scale(.97); }
-  to { transform: rotate(7deg) scale(1.04); }
-}
-@keyframes glint {
-  0%, 100% { opacity: .45; transform: translate(-50%,-50%) rotate(-14deg) scaleX(.59); }
-  50% { opacity: 1; transform: translate(-50%,-50%) rotate(-14deg) scaleX(2.35); }
-}
-@keyframes resonance {
-  0%, 100% { transform: scale(.87) rotate(-12deg); }
-  50% { transform: scale(1.15) rotate(8deg); }
-}
+@keyframes wave-pulse { to { transform: scaleY(.48); } }
+@keyframes wave-arrive { from { opacity: 0; transform: translateY(14px); } }
