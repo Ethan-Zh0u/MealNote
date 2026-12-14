@@ -141,12 +141,10 @@
 }
 .ask-passage[data-active] { visibility: visible; }
 
-.wave-fan { position: absolute; width: 100%; left: 0; transform-origin: bottom left; }
-.wave-fan svg { display: block; width: 100%; height: 100%; }
-.wave-fan.lower { transform-origin: top left; }
-.wave-fan.lower svg { transform: rotate(180deg); }
+.ask-ripple { position: absolute; inset: 0 auto auto 0; width: 512px; height: 512px; }
 .ask-transit { position: absolute; top: 0; left: 0; width: 128px; }
 .ask-transit .ask-mark { width: 100%; }
+.ask-transit .ask-atom { color: inherit; }
 [data-ask-source][hidden] {
   display: block !important;
   pointer-events: none;
@@ -186,13 +184,13 @@
   }
   .chat-turn[data-new=true] .reply-body { animation: wave-arrive .3s var(--ease) .17s backwards; }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .prompts button {
-    animation: wave-arrive .24s var(--ease) .42s backwards;
+    animation: wave-arrive .17s var(--ease) .21s backwards;
   }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .prompts button:nth-child(n+3) {
-    animation-delay: .46s;
+    animation-delay: .24s;
   }
   .ask-passage[data-active] ~ [data-journal-page=ask]:not([hidden]) .chat-composer {
-    animation: wave-arrive .22s var(--ease) .47s backwards;
+    animation: wave-arrive .17s var(--ease) .26s backwards;
   }
 
 }

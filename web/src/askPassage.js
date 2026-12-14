@@ -1,4 +1,4 @@
-import { fanFrames, passageMs, sampleMotion } from './askMotion.js';
+import { rippleFrames, passageMs, returnMs, sampleMotion } from './askMotion.js';
 
 // Capture geometry instead of a screenshot. The journal keeps the original screen (including
 // scroll position and drafts) mounted while the new conversation loads.
@@ -16,8 +16,7 @@ export function askOrigin() {
   const rect = anchor.getBoundingClientRect();
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
   if (x < 0 || x > window.innerWidth || y < 0 || y > window.innerHeight) return;
-  const button = anchor.closest('button')?.getBoundingClientRect() ?? rect;
-  return { screen, bounds:screen.getBoundingClientRect(), x, y, width:rect.width, button };
+  return { screen, bounds:screen.getBoundingClientRect(), x, y, width:rect.width };
 }
 
 export function playPassage(origin, reverse = false) {
@@ -26,7 +25,7 @@ export function playPassage(origin, reverse = false) {
   if (!stage) return;
   const { screen, bounds, x, y, width } = origin;
   const { innerWidth:w, innerHeight:h } = window;
-  const duration = passageMs;
+  const duration = reverse ? returnMs : passageMs;
   let observer;
   let done = false;
   const animations = [];
@@ -68,21 +67,14 @@ export function playPassage(origin, reverse = false) {
     screen.style.setProperty('--source-y', bounds.top + 'px');
     screen.style.setProperty('--source-width', bounds.width + 'px');
     const fade = [
-      { opacity:1, offset:0 }, { opacity:1, offset:.46 }, { opacity:0, offset:.59 }, { opacity:0, offset:1 },
+      { opacity:1, offset:0 }, { opacity:1, offset:.49 }, { opacity:0, offset:.64 }, { opacity:0, offset:1 },
     ];
     play(document.querySelector('.ask-backdrop'), fade);
     play(screen, fade).onfinish = release;
   }
 
-  // Align the seam with the tapped control. The two fans grow away from
-  // that seam, with enough overscan for the deepest trough to clear the edge.
-  const { button } = origin;
-  for (const upper of [true, false]) {
-    const fan = stage.querySelector(upper ? '.upper' : '.lower');
-    const height = Math.ceil((upper ? y : h-y)*1.95 + 40);
-    fan.style.height = height+'px';
-    fan.style.top = (upper ? y-height : y-1)+'px';
-    play(fan, fanFrames(button, w, height, reverse));
+  for (const layer of stage.querySelectorAll('.ask-ripple')) {
+    play(layer, rippleFrames(origin, w, h, reverse, layer.classList.contains('inner')));
   }
 
   const travel = (cx, cy, size) =>
@@ -92,8 +84,9 @@ export function playPassage(origin, reverse = false) {
     return sampleMotion((p, t) => ({
       transform: travel(x+(target.x-x)*p, y+(target.y-y)*p-11*Math.sin(Math.PI*p),
         width+(target.width-width)*p),
+      color: t < .18 ? '#fff' : '#111',
       opacity: Math.min(1,t/.065,reverse ? 1 : (1-t)/.16),
-    }));
+    }), reverse);
   };
   const chat = document.querySelector('[data-journal-page=ask]:not([hidden])');
   const flight = play(stage.querySelector('.ask-transit'), route(origin.landing));
@@ -105,6 +98,10 @@ export function playPassage(origin, reverse = false) {
       const rect = mark.getBoundingClientRect();
       if (!rect.width) return;
       target = mark;
+      const handoff = play(mark, [
+        { opacity:0 }, { opacity:0, offset:.84 }, { opacity:1 },
+      ]);
+      handoff.currentTime = flight.currentTime;
       origin.landing = {
         x:rect.x + rect.width/2, y:rect.y + rect.height/2,
         width:rect.width,

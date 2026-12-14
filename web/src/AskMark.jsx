@@ -64,31 +64,37 @@ export class AskMark extends React.PureComponent {
   }
 }
 
-// Both halves use the same artwork. Only the outer containers move.
-function Fan({ side }) {
-  const edge = t => `M0 ${16+27*t} C32 ${-27+98*t} 62 ${55-46*t} 100 ${10+31*t}`;
-  const area = t => edge(t) + ' V100 H0Z';
-  return <div className={'wave-fan ' + side}>
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-      <defs><linearGradient id={'flow-'+side} x2="1" y2=".45">
-        <stop stopColor="#0b0b0b"/><stop offset=".5" stopColor="#393939"/>
-        <stop offset="1" stopColor="#111"/>
-      </linearGradient></defs>
-      <path d={area(0)} fill={'url(#flow-'+side+')'}/>
-      <path d={area(.7)} fill="#777"/>
-      {Array.from({length:21}, (_, i) => <path key={i} d={edge((i+1)/23)} fill="none"
-        stroke="#fff" strokeOpacity=".65" vectorEffect="non-scaling-stroke" strokeWidth=".9"/>)}
-      <path d={area(.93)} fill="#ddd"/>
-      <path d={area(1)} fill="#fff"/>
-    </svg>
-  </div>;
+// Close each contour smoothly. Only the two containing layers animate.
+function contour(depth) {
+  const points = Array.from({length:64}, (_, i) => {
+    const a = i*Math.PI/32;
+    const r = 200*(1-.38*depth)*(1 + .121*Math.sin(3*a+.93*depth)
+      + .063*Math.cos(4*a+.85*depth) + .036*Math.sin(2*a+1.2+.93*depth));
+    return [256+r*Math.cos(a), 256+r*Math.sin(a)];
+  });
+  const mid = (i) => points[i].map((v,j) => (v+points[(i+1)%64][j])/2);
+  return 'M'+mid(63)+points.map((pt,i) => 'Q'+pt+' '+mid(i)).join('')+'Z';
 }
+
+const rim = contour(0);
+const lines = Array.from({length:24}, (_,i) => contour((i+1)/24));
 
 export const AskPassage = memo(function AskPassage() {
   return <>
     <div className="ask-backdrop" aria-hidden="true" />
     <div className="ask-passage" aria-hidden="true">
-      <Fan side="upper" /><Fan side="lower" />
+      <svg className="ask-ripple" viewBox="0 0 512 512">
+        <defs><linearGradient id="ask-silver" x2="1" y2=".45">
+          <stop stopColor="#080808"/><stop offset=".5" stopColor="#393939"/>
+          <stop offset="1" stopColor="#111"/>
+        </linearGradient></defs>
+        <path d={rim} fill="url(#ask-silver)" />
+        {lines.map((d,i) => <path key={i} d={d} fill="none" stroke="#fff"
+          strokeOpacity=".34" strokeWidth=".55" />)}
+      </svg>
+      <svg className="ask-ripple inner" viewBox="0 0 512 512">
+        <path d={rim} fill="white" stroke="#bbb" strokeWidth=".65" />
+      </svg>
       <div className="ask-transit"><AskMark detailed /></div>
     </div>
   </>;
