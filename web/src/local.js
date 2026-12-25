@@ -1,18 +1,26 @@
-const database = new Promise((resolve, reject) => {
-  const opening = indexedDB.open('fittwin-food-journal', 2);
-  opening.onupgradeneeded = () => {
-    const db = opening.result;
-    if (!db.objectStoreNames.contains('records')) {
-      db.createObjectStore('records', { keyPath: ['account', 'id'] }).createIndex('account', 'account');
-    }
-    if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
-  };
-  opening.onerror = () => reject(opening.error);
-  opening.onsuccess = () => resolve(opening.result);
-});
+let database;
+function openDatabase() {
+  if (database) return database;
+  database = new Promise((resolve, reject) => {
+    const opening = indexedDB.open('fittwin-food-journal', 2);
+    opening.onupgradeneeded = () => {
+      const db = opening.result;
+      if (!db.objectStoreNames.contains('records')) {
+        db.createObjectStore('records', { keyPath: ['account', 'id'] }).createIndex('account', 'account');
+      }
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
+    };
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => resolve(opening.result);
+  }).catch(error => {
+    database = null;
+    throw error;
+  });
+  return database;
+}
 
 async function execute(mode, operation, table = 'records') {
-  const db = await database;
+  const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(table, mode);
     const request = operation(transaction.objectStore(table));
@@ -40,7 +48,7 @@ export const setLocal = (account, key, value) => execute('readwrite', store =>
 // Read and commit related changes in one IndexedDB transaction. The callback
 // may await these reads only. Network requests must stay outside the transaction.
 export async function editJournal(account, work) {
-  const db = await database;
+  const db = await openDatabase();
   const tx = db.transaction(['records', 'settings'], 'readwrite');
   const rows = tx.objectStore('records');
   const settings = tx.objectStore('settings');

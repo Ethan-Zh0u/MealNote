@@ -1,117 +1,47 @@
-import { rippleFrames, passageMs, returnMs, sampleMotion } from './askMotion.js';
+import { exitPassageFrames, passageEasing, passageMs, returnMs, screenPassageFrames, veilPassageFrames } from './askMotion.js';
+import { canAnimate, timing } from './motion.js';
 
-// Capture geometry instead of a screenshot. The journal keeps the original screen (including
-// scroll position and drafts) mounted while the new conversation loads.
-const canTravel = () => !!document.body.animate &&
-  !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ORIGIN_SELECTORS = [
+  '.ask-wordmark .ask-mark',
+  '.ask-action .ask-mark',
+  '.ask-wordmark',
+  '.ask-action',
+  '.quick-ask',
+  '.home-dock',
+].join(', ');
 
-export function askOrigin() {
-  if (!canTravel()) return;
-  const screen = document.querySelector('[data-journal-page]:not([hidden]), .journal-home:not([hidden])');
+export function askOrigin(trigger = document.activeElement) {
+  if (!canAnimate()) return;
+  const screen = document.querySelector('.journal > [data-journal-page]:not([hidden]), .journal > .journal-home:not([hidden])');
   if (!screen) return;
-  const focused = screen.contains(document.activeElement) ? document.activeElement : null;
-  const mark = focused?.querySelector('.ask-mark') || screen.querySelector('.ask-wordmark .ask-mark, .ask-action .ask-mark');
-  const anchor = mark || focused?.closest('button');
-  if (!anchor) return;
+  const focused = screen.contains(trigger) ? trigger : null;
+  const anchor = focused?.querySelector?.('.ask-mark') ||
+    focused?.closest?.('.ask-wordmark, .ask-action, .quick-ask, .home-dock, button') ||
+    screen.querySelector(ORIGIN_SELECTORS);
+  if (!anchor) {
+    return { x: window.innerWidth / 2, y: window.innerHeight * 0.78, width: 0 };
+  }
   const rect = anchor.getBoundingClientRect();
-  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-  if (x < 0 || x > window.innerWidth || y < 0 || y > window.innerHeight) return;
-  return { screen, bounds:screen.getBoundingClientRect(), x, y, width:rect.width };
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  if (!rect.width || x < -40 || x > window.innerWidth + 40 || y < -40 || y > window.innerHeight + 40) {
+    return { x: window.innerWidth / 2, y: window.innerHeight * 0.78, width: 0 };
+  }
+  return { x, y, width: rect.width };
 }
 
-export function playPassage(origin, reverse = false) {
-  if (!origin || !canTravel()) return;
-  const stage = document.querySelector('.ask-passage');
-  if (!stage) return;
-  const { screen, bounds, x, y, width } = origin;
-  const { innerWidth:w, innerHeight:h } = window;
-  const duration = reverse ? returnMs : passageMs;
-  let observer;
-  let done = false;
-  const animations = [];
-  function play(target, frames, end = 1) {
-    const animation = target.animate(frames, {
-      duration: duration * end,
-      direction: reverse ? 'reverse' : 'normal',
-      fill: 'both',
-    });
-    animations.push(animation);
-    return animation;
-  }
-
-  function release() {
-    if (reverse || !screen.hasAttribute('data-ask-source')) return;
-    screen.removeAttribute('data-ask-source');
-    screen.removeAttribute('inert');
-    for (const key of ['x','y','width']) screen.style.removeProperty('--source-' + key);
-  }
-  function finish() {
-    if (done) return;
-    done = true;
-    observer?.disconnect();
-    window.removeEventListener('orientationchange', finish);
-    release();
-    stage.removeAttribute('data-active');
-    animations.forEach(animation => animation.cancel());
-  }
-
-  window.addEventListener('orientationchange', finish);
-  stage.setAttribute('data-active', '');
-  for (const animation of stage.getAnimations({ subtree:true })) {
-    if (animation.animationName === 'orbit-spin') animation.startTime = 0;
-  }
-  if (!reverse) {
-    screen.setAttribute('inert', '');
-    screen.setAttribute('data-ask-source', '');
-    screen.style.setProperty('--source-x', bounds.left + 'px');
-    screen.style.setProperty('--source-y', bounds.top + 'px');
-    screen.style.setProperty('--source-width', bounds.width + 'px');
-    const fade = [
-      { opacity:1, offset:0 }, { opacity:1, offset:.49 }, { opacity:0, offset:.64 }, { opacity:0, offset:1 },
-    ];
-    play(document.querySelector('.ask-backdrop'), fade);
-    play(screen, fade).onfinish = release;
-  }
-
-  for (const layer of stage.querySelectorAll('.ask-ripple')) {
-    play(layer, rippleFrames(origin, w, h, reverse, layer.classList.contains('inner')));
-  }
-
-  const travel = (cx, cy, size) =>
-    'translate3d('+(cx-64)+'px,'+(cy-64)+'px,0) scale('+size/128+')';
-  const route = aim => {
-    const target = aim ?? { x:w/2, y:h*.29, width:88 };
-    return sampleMotion((p, t) => ({
-      transform: travel(x+(target.x-x)*p, y+(target.y-y)*p-11*Math.sin(Math.PI*p),
-        width+(target.width-width)*p),
-      color: t < .18 ? '#fff' : '#111',
-      opacity: Math.min(1,t/.065,reverse ? 1 : (1-t)/.16),
-    }), reverse);
+// Share the page controller's clock, interruption handling and cleanup. The
+// veil sits below the sheet so the two pages' text never overlaps.
+export function askPassage(origin, back, amount) {
+  const { innerWidth: w, innerHeight: h } = window;
+  const duration = back ? returnMs * Math.sqrt(amount) : passageMs;
+  const options = timing(back ? 'exit' : 'nav', { duration });
+  if (!options.easing.startsWith('linear(')) options.easing = passageEasing;
+  const direction = frames => back ? frames : frames.reverse();
+  return {
+    front: direction(exitPassageFrames(h, amount)),
+    behind: direction(screenPassageFrames(origin, w, h, amount)),
+    veil: direction(veilPassageFrames(amount)),
+    options,
   };
-  const chat = document.querySelector('[data-journal-page=ask]:not([hidden])');
-  const flight = play(stage.querySelector('.ask-transit'), route(origin.landing));
-  if (chat && !reverse) {
-    let target;
-    const settle = () => {
-      const mark = chat.querySelector('.welcome-intro .ask-mark, .ask-head-title .ask-mark');
-      if (!mark || target === mark || flight.currentTime >= duration*.23) return;
-      const rect = mark.getBoundingClientRect();
-      if (!rect.width) return;
-      target = mark;
-      const handoff = play(mark, [
-        { opacity:0 }, { opacity:0, offset:.84 }, { opacity:1 },
-      ]);
-      handoff.currentTime = flight.currentTime;
-      origin.landing = {
-        x:rect.x + rect.width/2, y:rect.y + rect.height/2,
-        width:rect.width,
-      };
-      flight.effect.setKeyframes(route(origin.landing));
-    };
-    observer = new MutationObserver(settle);
-    observer.observe(chat, { childList:true, subtree:true });
-    settle();
-  }
-  flight.onfinish = finish;
-  return finish;
 }

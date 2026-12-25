@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Clock3, Plus, Sparkles } from 'lucide-react';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
@@ -7,35 +7,38 @@ import { ItemInputs, PortionFields } from './ItemInputs.jsx';
 import { PhotoItems } from './PhotoItems.jsx';
 import { entryIssue, MealRow } from './MealRow.jsx';
 import { nutrientUnit, useI18n } from './i18n.js';
-import { applyLabelUpdate, drinkPreset, estimatedItem, mealName } from '../shared/journal-context.js';
-import { canSaveDrink, hasIntake, includeSelection, validEntry } from '../shared/entry-input.js';
+import { applyLabelUpdate, drinkPreset, estimatedItem, mealName, mealPreset } from '../shared/journal-context.js';
+import { canSaveDrink, canSaveMealPreset, hasIntake, includeSelection, validEntry } from '../shared/entry-input.js';
+import { validJournalDay } from '../shared/journal-date.js';
 import { blankItem, CatalogPicker } from './CatalogPicker.jsx';
 import { amountUnit, readLabel, recordItems, summarize } from '../shared/nutrition.js';
 import { entryTime, localDay, recordPhotos } from './local.js';
 import { AskEntry, Disclosure, MealPhotos, Meta, number, Top } from './ui.jsx';
 
-export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, onClose, onDraft, onAsk, onSearch, sources, shortcuts, more }) {
+export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, onSaveMealPreset, onClose, onDraft, onAsk, onSearch, sources, shortcuts, renderAsk }) {
   const { lang, tr } = useI18n();
   const previous = entry.record;
   const preset = Boolean(entry.asPreset);
+  const mealPresetMode = Boolean(entry.asMealPreset);
   const scan = ['capture', 'label'].includes(entry.path);
   const firstMode = scan ? 'capture' : entry.path === 'evidence' ? 'evidence' : 'manual';
   const [stage, setStage] = useState(entry.draft?.stage ?? firstMode);
+  const [entryDay, setEntryDay] = useState(entry.draft?.day ?? previous?.day ?? day);
   const [manualOrigin, setManualOrigin] = useState(entry.draft?.manualOrigin);
   const [format, setFormat] = useState(entry.draft?.format ?? (entry.path === 'label' ? 'label' : 'single'));
   const [source, setSource] = useState(entry.draft?.source ?? previous?.source ?? (entry.path === 'evidence' ? 'receipt' : scan ? 'camera' : 'manual'));
   const [otherPhotos, setOtherPhotos] = useState(entry.draft?.otherPhotos ?? {});
   const [photos, setPhotos] = useState(() => entry.draft?.photos?.filter(photo => photo.include !== false) ?? recordPhotos(previous));
-  const [title, setTitle] = useState(entry.draft?.title ?? previous?.name ?? entry.prefill?.title ?? '');
+  const [title, setTitle] = useState(entry.draft?.title ?? entry.meal?.name ?? previous?.name ?? entry.prefill?.title ?? '');
   const [note, setNote] = useState(entry.draft?.note ?? previous?.note ?? entry.prefill?.note ?? '');
-  const [items, setItems] = useState(entry.draft?.items ?? (previous ? recordItems(previous) : []));
+  const [items, setItems] = useState(entry.draft?.items ?? (entry.meal ? entry.meal.items.map(i => ({ ...i })) : previous ? recordItems(previous) : []));
   const [excluded, setExcluded] = useState(() => entry.draft?.excluded ??
     (preset && items.length > 1 ? items.map(i => i.id) : []));
-  const [uncertainties, setUncertainties] = useState(entry.draft?.uncertainties ?? []);
+  const [uncertainties, setUncertainties] = useState(entry.draft?.uncertainties ?? previous?.uncertainties ?? []);
   const [selection, setSelection] = useState(() => entry.draft?.selection ?? entry.tag ?? entry.prefill?.selection ??
     (preset && stage === 'manual' ? items[0] ?? { ...blankItem('drink'), name: entry.draft?.title ?? '' } : null));
   const [manualId, setManualId] = useState(entry.draft?.manualId ?? (selection?.source === 'manual' ? selection.id : null));
-  const [adding, setAdding] = useState(() => !selection && !items.length && !preset);
+  const [adding, setAdding] = useState(() => entry.draft?.adding ?? (!selection && !items.length && !preset));
   const [pickerKind, setPickerKind] = useState(entry.draft?.pickerKind ?? (entry.kind === 'drink' ? 'drink' : 'food'));
   const [filter, setFilter] = useState(entry.draft?.filter ?? '');
   const [busy, setBusy] = useState(false);
@@ -55,24 +58,63 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
   const cameraMode = format === 'double' ? 'overhead' : format === 'label' ? 'label' : isDrink ? 'drink' : 'single';
   const visible = includeSelection(items, stage === 'manual' ? selection : null).filter(item => !excluded.includes(item.id));
   const single = visible.length === 1 ? visible[0] : null;
-  const dateTime = entryTime(day, at, startedAt);
-  const validTime = !!at && dateTime <= Date.now();
+  const today = localDay();
+  const validDay = validJournalDay(entryDay, today);
+  const dateTime = validDay ? entryTime(entryDay, at, startedAt) : Infinity;
+  const validTime = validDay && !!at && dateTime <= Date.now();
   const unfinished = visible.find(item => !hasIntake(item));
-  const canLog = !matchingLabel && !preset && validTime && visible.length > 0 && !unfinished;
-  const canDefer = !matchingLabel && !preset && !previous && day === localDay() && single?.kind === 'drink' &&
+  const canLog = !matchingLabel && !preset && !mealPresetMode && validTime && visible.length > 0 && !unfinished;
+  const canDefer = !matchingLabel && !preset && !mealPresetMode && !previous && entryDay === today && single?.kind === 'drink' &&
     validEntry(single) && single.served > 0;
   const canSavePreset = !matchingLabel && preset && !!onSavePreset && canSaveDrink(single);
+  const canSaveMeal = !matchingLabel && mealPresetMode && !!onSaveMealPreset && canSaveMealPreset(visible);
   const estimatedBefore = previous && recordItems(previous).some(item => item.original || item.source === 'estimate');
+  const hasDraft = useRef(!!entry.draft);
+  const saving = useRef(false);
+  const started = previous ? hasUnsavedChanges() : photos.length || Object.values(otherPhotos).some(list => list.length) ||
+    items.length || label || note.trim() && note !== entry.prefill?.note || title.trim() && title !== entry.prefill?.title ||
+    selection && selection !== entry.prefill?.selection && (selection.name.trim() || selection.served != null ||
+      selection.consumed != null || selection.label || Object.keys(selection.nutrition ?? {}).length);
+  const draftable = !entry.tag && !entry.meal && !mealPresetMode;
+  const snapshot = { stage, day: entryDay, manualOrigin, format, source, photos, otherPhotos, title, note, items, selection,
+    manualId, adding, filter, pickerKind, excluded, label, pendingLabel, uncertainties, conversation, portionHistory: history, revision, at, startedAt };
 
   useEffect(() => () => request.current?.abort(), []);
+  // Save during normal use too. A phone may close the tab without a pagehide event.
+  useLayoutEffect(() => {
+    if (!draftable || !started || !onDraft || saving.current) return;
+    let written = false;
+    async function checkpoint() {
+      if (written || saving.current) return;
+      written = true;
+      hasDraft.current = true;
+      try { await onDraft(snapshot, true); }
+      catch {
+        written = false;
+        if (!entry.draft) hasDraft.current = false;
+        setFeedback(tr('Draft not saved. Keep this page open and try saving again.', '草稿未能保存，请保留此页面并重试保存。'));
+      }
+    }
+    const hide = () => { if (document.hidden) void checkpoint(); };
+    const timer = setTimeout(checkpoint, 500);
+    window.addEventListener('pagehide', checkpoint);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', checkpoint);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  });
   async function closeDraft(discard = false) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setFeedback('');
     try {
-      await onDraft(discard ? null : { stage, manualOrigin, format, source, photos, otherPhotos, title, note, items, selection, manualId, filter, pickerKind, excluded,
-        label, pendingLabel, uncertainties, conversation, portionHistory: history, revision, at, startedAt });
+      await onDraft(discard ? null : snapshot);
       onClose();
     } catch {
+      saving.current = false;
       setFeedback(discard ? tr('Could not delete draft.', '草稿未删除。')
         : tr('Could not save draft. Your changes are still here.', '草稿未能保存，填写的内容还在这里。'));
       setBusy(false);
@@ -112,20 +154,21 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       setFilter('');
       return;
     }
-    const started = photos.length || Object.values(otherPhotos).some(list => list.length) || items.length || label ||
-      note.trim() && note !== entry.prefill?.note || title.trim() && title !== entry.prefill?.title ||
-      selection && selection !== entry.prefill?.selection && (selection.name.trim() || selection.served != null || selection.consumed != null ||
-        selection.label || Object.keys(selection.nutrition ?? {}).length);
-    if (!previous && !entry.tag && started) return closeDraft();
+    if (previous && started && !window.confirm(tr('Discard unsaved changes?', '放弃未保存的修改？'))) return;
+    if (draftable && !previous && started) return closeDraft();
+    if (hasDraft.current) return closeDraft(true);
     onClose();
   };
   function pageTitle() {
     if (entry.tag) return tr('Edit shortcut', '编辑常用饮品');
+    if (entry.meal) return tr('Edit meal usual', '编辑常用餐食');
+    if (mealPresetMode) return tr('New meal usual', '新建常用餐食');
     if (preset && ['manual', 'result'].includes(stage)) return tr('New drink shortcut', '新建常用饮品');
     if (stage === 'capture') return entry.kind === 'drink' ? tr('Snap drink', '拍饮品') : tr('Snap food', '拍食物');
     if (stage === 'review') return format === 'label' ? tr('Check label', '核对营养表') : tr('Review photos', '确认照片');
     if (stage === 'result') return visible.length === 1 && visible[0].kind === 'drink' ? tr('Confirm drink', '确认饮品') : tr('Estimate', '估算结果');
     if (stage === 'evidence') return tr('Library, order, or text', '相册、订单或文字');
+    if (entry.mixed && !previous) return tr('Log manually', '手动记一笔');
     return previous ? tr('Edit entry', '修改记录') : entry.kind === 'drink' ? tr('Log drink', '记饮品') : tr('Log food', '记食物');
   }
   function setItem(item) {
@@ -186,35 +229,70 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
     return {
       ...rest,
       revision: factChanged && revision === previous.revision ? crypto.randomUUID() : revision, portionHistory: history,
-      id: previous?.id ?? entry.id, day, kind: recorded.length === 1 ? recorded[0].kind : recorded.length ? 'both' : entry.kind,
+      id: previous?.id ?? entry.id, day: entryDay, kind: recorded.length === 1 ? recorded[0].kind : recorded.length ? 'both' : entry.kind,
       name: mealName(recorded, { lang, previous, title: title.trim() }),
       created: dateTime,
-      ...(previous?.period && dateTime !== startedAt && {period:undefined}),
+      ...(previous?.period && (dateTime !== startedAt || entryDay !== previous.day) && { period: undefined }),
       items: recorded, conversation,
       photos: source === 'receipt' ? [] : photos.map(({ data }) => ({ data })),
       note, pending, source, uncertainties,
     };
   }
+  function hasUnsavedChanges() {
+    if (!previous) return false;
+    const originals = recordPhotos(previous);
+    const photosChanged = originals.length !== photos.length || originals.some((photo, index) => photo.data !== photos[index]?.data);
+    return entryDay !== previous.day || dateTime !== (previous.created ?? startedAt) ||
+      title !== (previous.name ?? '') || note !== (previous.note ?? '') ||
+      source !== (previous.source ?? 'manual') || photosChanged ||
+      JSON.stringify(recordItems(previous)) !== JSON.stringify(visible) ||
+      JSON.stringify(previous.conversation ?? []) !== JSON.stringify(conversation) ||
+      JSON.stringify(previous.portionHistory ?? []) !== JSON.stringify(history) ||
+      JSON.stringify(previous.uncertainties ?? []) !== JSON.stringify(uncertainties);
+  }
+  async function commitMealPreset(remove = false) {
+    if (busy || (remove ? !entry.meal : !canSaveMeal)) return;
+    if (remove && !window.confirm(tr(`Remove “${entry.meal.name}” from My usuals? Existing entries stay unchanged.`,
+      `从「我的常用」中移除「${entry.meal.name}」？已有记录会保留。`))) return;
+    setBusy(true);
+    setFeedback('');
+    try {
+      await onSaveMealPreset(remove ? null : {
+        ...mealPreset(visible, title, lang),
+        ...(entry.meal?.id ? { id: entry.meal.id } : {}),
+      });
+    } catch (issue) {
+      setFeedback(issue.message || tr('Could not save meal usual. Try again.', '常用餐食未能保存，请重试。'));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function commitPreset(remove = false) {
     if (busy || (remove ? !entry.tag : !canSavePreset)) return;
     if (remove && !window.confirm(tr(`Remove “${entry.tag.name}” from My drinks? Existing entries stay unchanged.`,
       `从常用饮品中移除「${entry.tag.name}」？已有记录会保留。`))) return;
+    saving.current = true;
     setBusy(true);
     setFeedback('');
     try {
       await onSavePreset(remove ? null : drinkPreset({ ...single, name: single.name.trim() }));
     } catch (issue) {
+      saving.current = false;
       setFeedback(issue.message || tr('Could not save shortcut. Try again.', '常用饮品未能保存，请重试。'));
     } finally {
       setBusy(false);
     }
   }
   async function commit(pending = false) {
-    if (busy || (pending ? !canDefer || !validTime : !canLog)) return;
+    if (busy || saving.current || (pending ? !canDefer || !validTime : !canLog)) return;
+    saving.current = true;
     setBusy(true);
     setFeedback('');
     try { await onSave(renderRecord(pending)); }
-    catch (issue) { setFeedback(issue.message || tr('Could not save. Your previous entry is unchanged.', '保存失败，原记录已保留。')); }
+    catch (issue) {
+      saving.current = false;
+      setFeedback(issue.message || tr('Could not save. Your previous entry is unchanged.', '保存失败，原记录已保留。'));
+    }
     finally { setBusy(false); }
   }
   async function estimate(revise = false) {
@@ -300,12 +378,18 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
     {preset ? <>
       <Meta>{single?.kind !== 'drink' ? tr('Select one drink.', '请只选一款饮品。')
         : canSavePreset ? tr('Shortcut only. No intake logged.', '只保存常用饮品，不计入当天摄入。')
-        : entryIssue(single,tr,true)}</Meta>
+        : entryIssue(single, tr, true)}</Meta>
       <button className="primary" disabled={busy || !canSavePreset} onClick={() => commitPreset()}>
         <Check size={18} />{entry.tag ? tr('Save changes', '保存修改') : tr('Save shortcut', '存为常用饮品')}</button>
+    </> : mealPresetMode ? <>
+      <Meta>{unfinished ? entryIssue(unfinished, tr)
+        : canSaveMeal ? tr('Usual only. No intake logged.', '只保存为常用餐食，不计入当天摄入。')
+        : tr('Add at least one food or drink.', '请至少添加一项食物或饮品。')}</Meta>
+      <button className="primary" disabled={busy || !canSaveMeal} onClick={() => commitMealPreset()}>
+        <Check size={18} />{entry.meal ? tr('Save changes', '保存修改') : tr('Save usual', '存为常用餐食')}</button>
     </> : <>
-      {!validTime ? <Meta>{tr('Choose a time that has passed.', '请选择已经过去的时间。')}</Meta>
-        : unfinished ? <Meta>{!single && unfinished.name?.trim() && unfinished.name + ' · '}{entryIssue(unfinished,tr)}</Meta>
+      {!validTime ? <Meta>{tr('Choose a valid date and time that has passed.', '请选择今天或之前的有效日期和时间。')}</Meta>
+        : unfinished ? <Meta>{!single && unfinished.name?.trim() && unfinished.name + ' · '}{entryIssue(unfinished, tr)}</Meta>
         : incomplete && <Meta>{tr('Only known nutrients count towards totals.', '缺少热量的项目只记录已知信息。')}</Meta>}
       <button className="primary" disabled={busy || !canLog} onClick={() => commit()}>
         <Check size={18} />{previous ? tr('Save changes', '保存修改') : stage === 'result' ? tr('Save to journal', '保存到日志')
@@ -317,9 +401,10 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
   const manualRoute = !busy && !config.loading && (!config.ai || feedback) &&
     <button type="button" className={config.ai ? 'secondary' : 'primary'} onClick={continueManually}>
       {tr('Log manually', '手动记录')}</button>;
-  return <section className="screen" aria-label={pageTitle()}>
-    <Top title={pageTitle()} day={!preset && day} back={back} backText={entry.tag ? tr('Cancel', '取消') : undefined} backDisabled={busy && !request.current} action={stage === 'review' ? <button className="text" disabled={busy}
+  return <section className="screen" aria-label={pageTitle()} aria-busy={busy}>
+    <Top title={pageTitle()} day={!preset && !mealPresetMode && entryDay} back={back} backText={entry.tag || entry.meal ? tr('Cancel', '取消') : undefined} backDisabled={busy && !request.current} action={draftable && !previous && started ? <button className="text" disabled={busy}
       onClick={() => closeDraft()}>{tr('Save draft', '存草稿')}</button> : null} />
+    {feedback && <p role="status" className="feedback sticky-feedback">{feedback}</p>}
     {stage === 'capture' && <>
       <Capture autoOpen={!photos.length} photos={photos} mode={cameraMode} onCancel={back}
         onMode={!isDrink && format !== 'label' ? setFormat : undefined} onUseFirst={() => setStage('review')}
@@ -339,7 +424,8 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
             if (window.confirm(tr('Delete this draft?', '删除这份草稿？'))) void closeDraft(true);
             return;
           }
-          onClose();
+          if (hasDraft.current) void closeDraft(true);
+          else onClose();
         }}>{tr('Discard photos', '放弃照片')}</button>
       </div>
       <label>{isDrink ? tr('Brand or size (optional)', '品牌或杯型（选填）') : tr('Note (optional)', '补充说明（选填）')}
@@ -375,6 +461,8 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
           fixedBasis={isDrink} allowUpload={false} onDismiss={() => setLabelEdit(false)} onUse={useLocalLabel} />}
       </>}
       {format !== 'label' && config.ai && manualRoute}
+      {!config.loading && !config.ai && format !== 'label' &&
+        <Meta>{tr('AI is unavailable. You can log manually or save a draft.', 'AI 暂不可用，可以手动记录或存为草稿。')}</Meta>}
       {(busy || config.ai || format !== 'label') && <div className="screen-actions">
         {busy ? <><Meta>{tr('Reading photo…', '正在识别…')}</Meta><button className="text" onClick={() => {
           request.current?.abort(); setBusy(false); setFeedback('');
@@ -403,6 +491,8 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       {labelEdit && <LabelSheet initial={label} onDismiss={() => setLabelEdit(false)}
         onUse={next => { setLabel(next); setLabelEdit(false); }} />}
       {config.ai && !label && manualRoute}
+      {!config.loading && !config.ai && format !== 'label' &&
+        <Meta>{tr('AI is unavailable. You can log manually or save a draft.', 'AI 暂不可用，可以手动记录或存为草稿。')}</Meta>}
       <div className="screen-actions">
         {label && <button className="primary" disabled={busy} onClick={() => useLocalLabel(label)}>{tr('Log from label', '按标签记录')}</button>}
         {!label && !config.ai && manualRoute}
@@ -413,7 +503,7 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
     </>}
     {stage === 'manual' && <>
       {entry.request && <p className="ask-request">{entry.request}</p>}
-      {!preset && visible.length > 0 && <div className="detail-items">
+      {!preset && visible.length > 0 && <div className="sheet detail-items">
         {visible.length > 1 && <div className="meal-list-note">
           <small>{tr('Items', '餐食明细')}</small>
           <small>{tr('Tap to edit portions', '点选可改份量')}</small>
@@ -453,12 +543,19 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       {adding && !items.length && !manualOrigin && sources}
       {adding && !preset && <CatalogPicker kind={pickerKind} setKind={setPickerKind}
         filter={filter} setFilter={setFilter} tags={tags} choose={choose}
-        shortcuts={!items.length && shortcuts} ask={!items.length && !previous && config.questions && onSearch}
-        mixed={!!items.length || !!entry.request || !!manualOrigin && !isDrink} standalone={!items.length && !!sources} />}
-      {adding && !items.length && !filter.trim() && more}
-      {preset && selection && <ItemInputs key={selection.id} item={selection} change={setSelection} preset={preset} allowAI={config.ai} />}
-      {entry.tag && <button type="button" className="text" disabled={busy} onClick={() => commitPreset(true)}>
+        shortcuts={!items.length && shortcuts} ask={!items.length && !previous && !mealPresetMode && config.questions && onSearch}
+        mixed={!!entry.mixed || mealPresetMode || !!items.length || !!entry.request || !!manualOrigin && !isDrink} standalone={!items.length && !!sources} />}
+      {adding && !items.length && !filter.trim() && renderAsk && renderAsk(pickerKind)}
+      {preset && selection && <div className="sheet stack"><ItemInputs key={selection.id} item={selection} change={setSelection} preset={preset} allowAI={config.ai} /></div>}
+      {entry.tag && <button type="button" className="text danger-action" disabled={busy} onClick={() => commitPreset(true)}>
         {tr('Remove shortcut', '移除常用饮品')}
+      </button>}
+      {mealPresetMode && visible.length > 0 && <label>
+        {tr('Usual name (optional)', '常用名称（选填）')}
+        <input maxLength={100} value={title} onChange={e => setTitle(e.target.value)} placeholder={mealName(visible, { lang })} />
+      </label>}
+      {entry.meal && <button type="button" className="text danger-action" disabled={busy} onClick={() => commitMealPreset(true)}>
+        {tr('Remove meal usual', '移除常用餐食')}
       </button>}
       {!preset && <>
         {!adding && <div className="row">
@@ -470,11 +567,12 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
         {energy && <div className="row meal-total" aria-live="polite">
           <span>{incomplete ? tr('Known calories', '已知热量') : tr('Total', '本次合计')}</span><strong>{energy}</strong>
         </div>}
-        {(visible.length > 0 || previous) && <Disclosure title={tr('Time, title, note & photo', '时间、名称、备注和照片') + ' · ' + at} defaultOpen={!validTime}>
+        {!mealPresetMode && (visible.length > 0 || previous) && <Disclosure title={tr('Date, time, title, note & photo', '日期、时间、名称、备注和照片') + ' · ' + at} defaultOpen={!validTime}>
           <div className="columns">
+            <label>{tr('Date', '日期')}<input type="date" value={entryDay} max={today} onChange={e => setEntryDay(e.target.value)} required /></label>
             <label>{tr('Time', '用餐时间')}<input type="time" value={at} onChange={e => setAt(e.target.value)} required /></label>
-            <label>{tr('Title (optional)', '名称（选填）')}<input maxLength={100} value={title} onChange={e => setTitle(e.target.value)} /></label>
           </div>
+          <label>{tr('Title (optional)', '名称（选填）')}<input maxLength={100} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>{tr('Note', '备注')}<textarea maxLength={600} value={note} onChange={e => setNote(e.target.value)} /></label>
           {estimatedBefore && <button className="secondary ai-inline-btn" disabled={busy || !config.ai || !note.trim()}
             onClick={() => estimate(true)}><Sparkles size={17} />{tr('Re-estimate from note', '按备注重新估算')}</button>}
@@ -483,11 +581,11 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
         </Disclosure>}
         {later}
       </>}
-      {(visible.length > 0 || preset) && saveActions}
+      {(visible.length > 0 || preset || mealPresetMode) && saveActions}
     </>}
     {stage === 'result' && <>
       {source !== 'receipt' && <MealPhotos photos={photos} name={items.map(item => item.name).join(', ')} disabled={busy} />}
-      <section className="result-list">
+      <section className="sheet result-list">
         {matchingLabel && <LabelMatch label={label} items={items} choose={matchLabel} />}
         <PhotoItems key={String(matchingLabel)} items={items} excluded={excluded} select={includeItem} change={setItem}
           busy={busy || matchingLabel} preset={preset} ai={config.ai} />
@@ -505,8 +603,5 @@ export function RecordEditor({ entry, day, config, tags, onSave, onSavePreset, o
       {later}
       {saveActions}
     </>}
-    {!config.loading && !config.ai && ['review', 'evidence'].includes(stage) && format !== 'label' &&
-      <Meta>{tr('AI is unavailable. You can log manually or save a draft.', 'AI 暂不可用，可以手动记录或存为草稿。')}</Meta>}
-    {feedback && <p role="status" className="feedback sticky-feedback">{feedback}</p>}
   </section>;
 }

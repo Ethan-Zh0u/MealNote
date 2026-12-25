@@ -5,13 +5,24 @@ import express from 'express';
 import { resolve } from 'node:path';
 import { reminders } from './reminders.js';
 import { authRoutes } from './auth.js';
+import { createAiGate } from '../shared/ai-gate.js';
+import {
+  askRequestSchema,
+  estimateRequestSchema,
+  parseBody,
+  parseRecordDeleteBody,
+  recordPutSchema,
+  reminderPutSchema,
+  settingPutSchema,
+  validRequestTimestamp,
+} from '../shared/api-schema.js';
 
 const id = /^[a-f0-9-]{36}$/i;
 const syncId = /^[a-zA-Z0-9_-]{1,80}$/;
 const syncKey = /^[a-zA-Z0-9_:-]{1,80}$/;
 const isZh = req => req.get('x-journal-lang') === 'zh';
 const msg = (req, en, zh) => (isZh(req) ? zh : en);
-const validTimestamp = value => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : Date.now());
+const validTimestamp = validRequestTimestamp;
 
 function createMemorySync() {
   const records = new Map();
@@ -84,11 +95,15 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   const app = express();
   app.disable('x-powered-by');
   const syncStore = typeof accounts?.sync === 'function' ? accounts : createMemorySync();
+  const aiGate = createAiGate();
   const pending = reminders(reminderPath, sendPush, reminderDelay, async key=>{
     const [user, entry] = key.split(':');
     const row = await syncStore.record(user,entry);
     // Older clients can schedule a reminder before uploading the entry.
-    return !row || (!row.deleted_at && JSON.parse(row.payload).pending === true);
+    if (!row) return true;
+    if (row.deleted_at) return false;
+    try { return JSON.parse(row.payload).pending === true; }
+    catch { return false; }
   });
 
   app.use((req, res, next) => {
@@ -108,7 +123,8 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.use(express.json({ limit: '8mb' }));
   const authenticate = authRoutes(app, { accounts, sessionSecret, origin, invite });
-  app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey, sync: true }));
+  app.get('/health', (_req, res) => res.json({ ok:true }));
+  app.get('/api/config', authenticate, (_req, res) => res.json({ ai: Boolean(estimate), questions: Boolean(ask), pushKey: pushKey ?? '', sync: true }));
   app.get('/api/sync', authenticate, async (req, res, next) => {
     try {
       res.json(await syncStore.sync(req.username));
@@ -116,12 +132,14 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.put('/api/records/:id', authenticate, async (req, res, next) => {
     const recordId = req.params.id;
-    const record = req.body?.record;
+    const body = parseBody(recordPutSchema, req.body);
+    const record = body?.record;
     if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
-    if (!record || typeof record !== 'object' || Array.isArray(record) || !validCalendarDay(record.day)) {
+    if (!body) {
       return res.status(400).json({ error: msg(req, 'Invalid meal record.', '记录格式无效。') });
     }
-    const updatedAt = validTimestamp(req.body.updatedAt ?? record.updatedAt);
+    const updatedAt = validTimestamp(body.updatedAt ?? record.updatedAt);
+    if (updatedAt == null) return res.status(400).json({ error: msg(req, 'Invalid record timestamp.', '记录时间无效。') });
     const stored = { ...record, id: recordId, account: req.username, updatedAt };
     try {
       const result = await storeRecord(stored,
@@ -134,8 +152,11 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.delete('/api/records/:id', authenticate, async (req, res, next) => {
     const recordId = req.params.id;
+    const body = parseRecordDeleteBody(req.body);
     if (!syncId.test(recordId)) return res.status(400).json({ error: msg(req, 'Invalid record id.', '记录编号无效。') });
-    const deletedAt = validTimestamp(req.body?.deletedAt);
+    if (!body) return res.status(400).json({ error: msg(req, 'Invalid delete request.', '删除请求格式无效。') });
+    const deletedAt = validTimestamp(body?.deletedAt);
+    if (deletedAt == null) return res.status(400).json({ error: msg(req, 'Invalid deletion timestamp.', '删除时间无效。') });
     try {
       const applied = await syncStore.deleteRecord(req.username, recordId, deletedAt);
       if (applied === false) return res.json({ ok:true, refresh:true });
@@ -144,13 +165,15 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   });
   app.put('/api/settings/:key', authenticate, async (req, res, next) => {
     const key = req.params.key;
+    const body = parseBody(settingPutSchema, req.body);
     if (!syncKey.test(key)) return res.status(400).json({ error: msg(req, 'Invalid setting key.', '设置项无效。') });
-    if (!req.body || typeof req.body !== 'object' || !('value' in req.body)) {
+    if (!body) {
       return res.status(400).json({ error: msg(req, 'Invalid setting value.', '设置内容无效。') });
     }
-    const updatedAt = validTimestamp(req.body.updatedAt);
+    const updatedAt = validTimestamp(body.updatedAt);
+    if (updatedAt == null) return res.status(400).json({ error: msg(req, 'Invalid setting timestamp.', '设置时间无效。') });
     try {
-      const result = await storeSetting(key, { value:req.body.value, updatedAt },
+      const result = await storeSetting(key, { value:body.value, updatedAt },
         () => syncStore.setting(req.username, key),
         (...args) => syncStore.putSetting(req.username, key, ...args));
       if (result.status === 413) return res.status(413).json({ error:msg(req, 'Settings payload is too large.', '设置数据太大。') });
@@ -163,42 +186,38 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
   }
   app.post('/api/estimate', authenticate, async (req, res) => {
     if (!estimate) return res.status(503).json({ error: msg(req, 'DeepSeek is not configured on this server.', '服务器尚未配置 DeepSeek。') });
-    const { kind, note = '', photo, photos = photo ? [photo] : [], source = 'camera' } = req.body ?? {};
-    if (!['food', 'drink', 'both'].includes(kind) || typeof note !== 'string' || note.length > 2400 ||
-        !['camera', 'label', 'photo', 'receipt', 'text'].includes(source) || !Array.isArray(photos) ||
-        photos.length > 4 || photos.some(image => typeof image !== 'string' || image.length > 1_900_000 ||
-          !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) ||
-        (!photos.length && !note.trim())) {
+    const body = parseBody(estimateRequestSchema, req.body);
+    const { kind, note = '', photo, photos = photo ? [photo] : [], source = 'camera' } = body ?? {};
+    if (!body) {
       return res.status(400).json({ error: msg(req, 'Select a photo or describe the food and portion.', '请选照片，或描述食物与份量。') });
     }
+    const release = aiGate.acquire(req.username);
+    if (!release) return res.status(429).json({ error: msg(req, 'Too many AI requests are already running. Try again shortly.', '已有太多 AI 请求正在处理，请稍后再试。') });
     try {
       const result = await estimate({ kind, note, photos, source, lang: isZh(req) ? 'zh' : 'en' });
       res.json(Array.isArray(result) ? { items: result } : result);
     } catch {
       modelFailure(req, res);
-    }
+    } finally { release(); }
   });
   app.post('/api/ask', authenticate, async (req, res) => {
     if (!ask) return res.status(503).json({ error: msg(req, 'Ask AI is not configured on this server.', '服务器尚未配置 Ask AI。') });
-    const { question, facts, history = [], skill, scope = 'meal' } = req.body ?? {};
-    if (!['meal', 'day'].includes(scope) || typeof question !== 'string' || !question.trim() || question.length > 600 ||
-        !Array.isArray(facts) || facts.length > 25 ||
-        facts.some(fact => !fact || typeof fact.id !== 'string' || fact.id.length > 100 ||
-          typeof fact.text !== 'string' || fact.text.length > 950) ||
-        !Array.isArray(history) || history.length > 4 ||
-        history.some(turn => typeof turn?.question !== 'string' || turn.question.length > 600 ||
-          typeof turn.answer !== 'string' || turn.answer.length > 2400) ||
-        (skill != null && (typeof skill !== 'string' || skill.length > 3800))) {
+    const body = parseBody(askRequestSchema, req.body);
+    const { question, facts, history = [], skill, scope = 'meal' } = body ?? {};
+    if (!body) {
       return res.status(400).json({ error: msg(req, 'Check the question and selected meal.', '请检查问题和所选餐食。') });
     }
+    const release = aiGate.acquire(req.username);
+    if (!release) return res.status(429).json({ error: msg(req, 'Too many AI requests are already running. Try again shortly.', '已有太多 AI 请求正在处理，请稍后再试。') });
     try {
       res.json(await ask({ question, facts, history, skill, scope, lang: isZh(req) ? 'zh' : 'en' }));
     } catch {
       modelFailure(req, res);
-    }
+    } finally { release(); }
   });
   app.put('/api/reminders/:id', authenticate, (req, res) => {
-    const { date, subscription } = req.body ?? {};
+    const body = parseBody(reminderPutSchema, req.body);
+    const { date, subscription } = body ?? {};
     if (!sendPush) return res.status(503).json({ error: msg(req, 'Push notifications are not enabled on this server.', '服务器尚未开启通知推送。') });
     if (!id.test(req.params.id) || !validCalendarDay(date) || !validPush(subscription)) {
       return res.status(400).json({ error: msg(req, 'Could not schedule reminder. Check notification permission.', '无法登记提醒，请检查通知权限。') });
@@ -229,11 +248,11 @@ export function createJournal({ accounts, sessionSecret, origin = '', invite, es
     app.use(express.static(dist, { maxAge: 0 }));
   }
   app.use((error, req, res, next) => {
-    const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500;
+    const status = [400, 401, 403, 404, 409, 413, 429].includes(error.status) ? error.status : 500;
     if (status === 500) console.error('Journal request failed:', error.code ?? error.name);
     res.status(status).json({
       error: status === 413
-        ? msg(req, 'This photo is too large.', '这张照片太大。')
+        ? msg(req, 'The request body is too large.', '请求内容太大。')
         : msg(req, 'Could not complete the request right now.', '暂时无法完成请求。'),
     });
   });

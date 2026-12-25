@@ -1,0 +1,128 @@
+/* Bottom sheets. They rise from the thumb edge with a grabber; the home page
+   steps back behind them (see .home-stage in home.css). */
+html:has(.journal dialog.review-sheet:modal) { overflow: hidden; }
+.review-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(100dvh - var(--safe-top) - 28px);
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 28px 28px 0 0;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: var(--shadow-sheet);
+}
+.review-sheet[open] { display: flex; flex-direction: column; }
+.review-sheet::backdrop {
+  background: var(--scrim);
+  animation: fade-in var(--d-smooth) var(--spring-smooth) both;
+}
+.sheet-handle {
+  flex: none;
+  padding: 6px 12px 2px 20px;
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-handle:active { cursor: grabbing; }
+.sheet-grabber {
+  display: block;
+  width: 38px;
+  height: 5px;
+  margin: 0 auto 4px;
+  border-radius: 3px;
+  background: var(--rule-strong);
+}
+.review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--tap);
+}
+.review-heading strong { font-size: var(--t-body); font-weight: 500; }
+.review-heading .text { font-size: var(--t-body); }
+.sheet-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  min-height: 0;
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px calc(var(--safe-bottom) + 20px);
+}
+
+/* More ways to log: grouped rows, icon tiles share one tint family. */
+.more-group {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.more-item {
+  width: 100%;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 0;
+  color: var(--ink);
+  text-align: left;
+}
+.more-item + .more-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 68px;
+  height: 1px;
+  background: var(--hairline);
+  transform: scaleY(0.6);
+  transform-origin: top;
+}
+.more-item-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--ink-2);
+}
+.more-item-icon[data-icon=water] {
+  border-color: var(--peach-line);
+  background: var(--water-tint);
+  color: var(--water-ink);
+}
+.more-item-copy { min-width: 0; display: grid; gap: 1px; }
+.more-item-copy strong { font-size: var(--t-body); font-weight: 500; }
+.more-item-copy small { overflow: hidden; color: var(--ink-2); font-size: var(--t-foot); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-height: 630px) {
+  .more-sheet .sheet-body { gap: 10px; padding-block: 4px calc(var(--safe-bottom) + 12px); }
+  .more-item { min-height: 56px; padding-block: 7px; }
+}
+
+@media (max-height: 590px) {
+  .more-sheet .more-item { min-height: 48px; padding-block: 4px; }
+  .more-sheet .more-item-copy small { display: none; }
+}
+
+/* Photos of a saved entry. */
+.photo-sheet .sheet-body img { width: 100%; border-radius: var(--r-inner); }
+
+/* Nutrition label review */
+.label-sheet .sheet-body { gap: 14px; }
+.label-photo { width: 100%; max-height: 40vh; object-fit: contain; border-radius: var(--r-inner); background: var(--surface); }
+
+@media (min-width: 720px) {
+  .review-sheet { bottom: 16px; border: 1px solid var(--rule); border-radius: 28px; }
+}

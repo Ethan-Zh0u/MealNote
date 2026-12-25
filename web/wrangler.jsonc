@@ -12,7 +12,8 @@
     {
       "binding": "DB",
       "database_name": "fittwin-journal-db",
-      "database_id": "71c46432-63e7-4682-bfa4-843709208bbf"
+      "database_id": "71c46432-63e7-4682-bfa4-843709208bbf",
+      "migrations_dir": "worker/migrations"
     }
   ],
   "vars": {

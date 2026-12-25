@@ -4,12 +4,21 @@ import { dirname } from 'node:path';
 export function reminders(path, send, wait = 20 * 60_000, shouldSend) {
   const jobs = new Map();
   const timers = new Map();
+  const validJob = job => job && typeof job === 'object' &&
+    Number.isFinite(job.due) && Number.isFinite(job.expires) && job.expires >= job.due &&
+    job.subscription && typeof job.subscription === 'object' &&
+    job.payload && typeof job.payload === 'object';
   if (path) {
     mkdirSync(dirname(path), { recursive: true });
     try {
-      for (const [key, job] of JSON.parse(readFileSync(path, 'utf8'))) jobs.set(key, job);
+      const stored = JSON.parse(readFileSync(path, 'utf8'));
+      if (Array.isArray(stored)) {
+        for (const pair of stored) {
+          if (Array.isArray(pair) && typeof pair[0] === 'string' && validJob(pair[1])) jobs.set(pair[0], pair[1]);
+        }
+      }
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code !== 'ENOENT') console.warn('Could not restore the reminder queue.');
     }
   }
   function write() {

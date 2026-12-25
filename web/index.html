@@ -3,69 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fbf6ed">
+  <meta name="theme-color" content="#f8f1e5">
+  <link rel="preload" href="/src/fonts/BalsamiqSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles/index.css">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/journal-192.png">
   <link rel="apple-touch-icon" href="/journal-192.png">
   <title>FitTwin Food Journal</title>
-  <style>
-    html, body { margin: 0; background: #fbf6ed; color: #241f1a; }
-    .launch-splash {
-      min-height: 100dvh;
-      display: grid;
-      place-items: center;
-      align-content: center;
-      gap: 1rem;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-    }
-    .launch-mark {
-      position: relative;
-      width: 92px;
-      height: 92px;
-      display: grid;
-      place-items: center;
-    }
-    .launch-mark img {
-      width: 68px;
-      height: 68px;
-      border-radius: 18px;
-      box-shadow: 0 8px 22px -10px rgba(166, 61, 34, .45);
-    }
-    .launch-ring {
-      position: absolute;
-      inset: 0;
-      width: 92px;
-      height: 92px;
-      animation: launch-spin 1.35s linear infinite;
-    }
-    .launch-ring circle {
-      fill: none;
-      stroke: #a63d22;
-      stroke-width: 2.5;
-      stroke-linecap: round;
-      stroke-dasharray: 56 220;
-    }
-    .launch-label {
-      margin: 0;
-      font-size: .95rem;
-      color: #6b6157;
-      letter-spacing: .02em;
-    }
-    @keyframes launch-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) {
-      .launch-ring { animation: none; }
-    }
-  </style>
 </head>
 <body>
   <div id="root">
     <main class="launch-splash" aria-label="Loading FitTwin Food Journal">
-      <div class="launch-mark">
-        <svg class="launch-ring" viewBox="0 0 92 92" aria-hidden="true">
-          <circle cx="46" cy="46" r="42" />
-        </svg>
-        <img src="/journal-192.png" alt="" width="68" height="68" />
-      </div>
+      <img class="launch-mark" src="/journal-192.png" alt="" width="64" height="64">
       <p class="launch-label">FitTwin</p>
     </main>
   </div>

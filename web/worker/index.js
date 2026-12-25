@@ -1,7 +1,18 @@
 import { storeSetting } from '../server/setting-store.js';
 import { storeRecord } from '../server/record-store.js';
-import { validCalendarDay } from '../shared/journal-date.js';
 import { createMealAI } from '../server/deepseek.js';
+import { createD1SyncStore } from './d1-store.js';
+import { createAiGate } from '../shared/ai-gate.js';
+import {
+  askRequestSchema,
+  authRequestSchema,
+  estimateRequestSchema,
+  parseBody,
+  parseRecordDeleteBody,
+  recordPutSchema,
+  settingPutSchema,
+  validRequestTimestamp,
+} from '../shared/api-schema.js';
 
 const COOKIE_NAME = 'fittwin_journal';
 const SESSION_DAYS = 30;
@@ -9,8 +20,11 @@ const SESSION_TTL_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const SYNC_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const SYNC_KEY_RE = /^[a-zA-Z0-9_:-]{1,80}$/;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 const enc = new TextEncoder();
+const aiGate = createAiGate();
+const validTimestamp = validRequestTimestamp;
 
 function isZh(request) {
   return request.headers.get('x-journal-lang') === 'zh';
@@ -145,14 +159,9 @@ function validateCredentials(body, request) {
 }
 
 async function readJsonBody(request) {
-  const length = Number(request.headers.get('content-length') || 0);
-  if (length > 8 * 1024 * 1024) {
-    const err = new Error('too large');
-    err.status = 413;
-    throw err;
-  }
+  const body = await readBodyText(request);
   try {
-    return await request.json();
+    return JSON.parse(body);
   } catch {
     const err = new Error('bad json');
     err.status = 400;
@@ -160,29 +169,67 @@ async function readJsonBody(request) {
   }
 }
 
-function validTimestamp(value) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : Date.now();
+function decodePathPart(value) {
+  try { return decodeURIComponent(value); }
+  catch {
+    const error = new Error('invalid path encoding');
+    error.status = 400;
+    throw error;
+  }
 }
 
 async function readOptionalJsonBody(request) {
-  const length = Number(request.headers.get('content-length') || 0);
-  if (length > 8 * 1024 * 1024) {
-    const err = new Error('too large');
-    err.status = 413;
-    throw err;
-  }
-  const text = await request.text();
+  const text = await readBodyText(request);
   if (!text.trim()) return {};
   try {
     return JSON.parse(text);
   } catch {
-    return {};
+    const err = new Error('bad json');
+    err.status = 400;
+    throw err;
   }
+}
+
+async function readBodyText(request) {
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    const err = new Error('too large');
+    err.status = 413;
+    throw err;
+  }
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel();
+        const err = new Error('too large');
+        err.status = 413;
+        throw err;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/health') return jsonResponse({ ok: true });
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
@@ -200,6 +247,7 @@ export default {
     }
 
     const ai = createMealAI({ key: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL || 'deepseek-flash' });
+    const syncStore = createD1SyncStore(env.DB);
 
     try {
       if (request.method === 'GET' && url.pathname === '/api/auth/config') {
@@ -207,7 +255,7 @@ export default {
       }
 
       if (request.method === 'POST' && url.pathname === '/api/auth/register') {
-        const body = await readJsonBody(request);
+        const body = parseBody(authRequestSchema, await readJsonBody(request));
         const creds = validateCredentials(body, request);
         if (creds.error) return jsonResponse({ error: creds.error }, 400);
         if (env.JOURNAL_INVITE_CODE && (typeof body.invite !== 'string' || !timingSafeEqual(body.invite, env.JOURNAL_INVITE_CODE))) {
@@ -225,7 +273,7 @@ export default {
       }
 
       if (request.method === 'POST' && url.pathname === '/api/auth/login') {
-        const body = await readJsonBody(request);
+        const body = parseBody(authRequestSchema, await readJsonBody(request));
         const creds = validateCredentials(body, request);
         if (creds.error) return jsonResponse({ error: creds.error }, 400);
         const row = await env.DB.prepare('SELECT password_hash FROM journal_users WHERE username = ?')
@@ -272,121 +320,54 @@ export default {
       }
 
       if (request.method === 'GET' && url.pathname === '/api/sync') {
-        const recResult = await env.DB.prepare(
-          'SELECT id, day, updated_at, deleted_at, payload FROM journal_records WHERE username = ?',
-        ).bind(session.user).all();
-        const setResult = await env.DB.prepare(
-          'SELECT key, updated_at, payload FROM journal_settings WHERE username = ?',
-        ).bind(session.user).all();
-
-        const records = [];
-        const deleted = [];
-        for (const row of recResult.results ?? []) {
-          if (row.deleted_at) {
-            deleted.push({ id: row.id, deletedAt: Number(row.deleted_at) });
-            continue;
-          }
-          try {
-            const parsed = JSON.parse(row.payload);
-            if (parsed && typeof parsed === 'object') {
-              records.push({
-                ...parsed,
-                id: row.id,
-                day: row.day || parsed.day,
-                account: session.user,
-                updatedAt: Number(row.updated_at),
-              });
-            }
-          } catch { /* Ignore malformed row payload. */ }
-        }
-
-        const settings = {};
-        for (const row of setResult.results ?? []) {
-          try {
-            settings[row.key] = { value: JSON.parse(row.payload), updatedAt: Number(row.updated_at) };
-          } catch { /* Ignore malformed setting payload. */ }
-        }
-
-        return jsonResponse({ records, deleted, settings });
+        return jsonResponse(await syncStore.sync(session.user));
       }
 
       if (url.pathname.startsWith('/api/records/')) {
-        const recordId = decodeURIComponent(url.pathname.slice('/api/records/'.length));
+        const recordId = decodePathPart(url.pathname.slice('/api/records/'.length));
         if (!SYNC_ID_RE.test(recordId)) {
           return jsonResponse({ error: msg(request, 'Invalid record id.', '记录编号无效。') }, 400);
         }
         if (request.method === 'PUT') {
-          const body = await readJsonBody(request);
+          const body = parseBody(recordPutSchema, await readJsonBody(request));
           const record = body?.record;
-          if (!record || typeof record !== 'object' || Array.isArray(record) || !validCalendarDay(record.day)) {
+          if (!body) {
             return jsonResponse({ error: msg(request, 'Invalid meal record.', '记录格式无效。') }, 400);
           }
           const updatedAt = validTimestamp(body.updatedAt ?? record.updatedAt);
+          if (updatedAt == null) return jsonResponse({ error: msg(request, 'Invalid record timestamp.', '记录时间无效。') }, 400);
           const stored = { ...record, id: recordId, account: session.user, updatedAt };
           const result = await storeRecord(stored,
-            () => env.DB.prepare('SELECT updated_at, deleted_at, payload FROM journal_records WHERE username = ? AND id = ?')
-              .bind(session.user, recordId).first(),
-            async (day, stamp, serialized, expected) => {
-              const applied = await env.DB.prepare(
-                `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
-                 VALUES (?, ?, ?, ?, NULL, ?)
-                 ON CONFLICT(username, id) DO UPDATE SET
-                   day = excluded.day,
-                   updated_at = excluded.updated_at,
-                   deleted_at = NULL,
-                   payload = excluded.payload
-                 WHERE excluded.updated_at > journal_records.updated_at
-                   AND journal_records.deleted_at IS NULL
-                   AND journal_records.updated_at = ?`,
-              ).bind(session.user, recordId, day, stamp, serialized, expected).run();
-              return applied.meta.changes > 0;
-            });
+            () => syncStore.record(session.user, recordId),
+            (...args) => syncStore.putRecord(session.user, recordId, ...args));
           if (result.status === 413) return jsonResponse({ error: msg(request, 'This entry is too large to sync.', '这条记录太大，无法同步。') }, 413);
           if (result.status === 409) return jsonResponse({ error: msg(request, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') }, 409);
           return jsonResponse({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
         }
         if (request.method === 'DELETE') {
-          const body = await readOptionalJsonBody(request);
+          const body = parseRecordDeleteBody(await readOptionalJsonBody(request));
+          if (!body) return jsonResponse({ error: msg(request, 'Invalid delete request.', '删除请求格式无效。') }, 400);
           const deletedAt = validTimestamp(body?.deletedAt);
-          const applied = await env.DB.prepare(
-            `INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
-             VALUES (?, ?, '', ?, ?, '{}')
-             ON CONFLICT(username, id) DO UPDATE SET
-               updated_at = excluded.updated_at,
-               deleted_at = excluded.deleted_at,
-               payload = '{}'
-             WHERE excluded.deleted_at >= journal_records.updated_at`,
-          ).bind(session.user, recordId, deletedAt, deletedAt).run();
-          if (applied.meta.changes === 0) return jsonResponse({ ok:true, refresh:true });
+          if (deletedAt == null) return jsonResponse({ error: msg(request, 'Invalid deletion timestamp.', '删除时间无效。') }, 400);
+          if (!await syncStore.deleteRecord(session.user, recordId, deletedAt)) return jsonResponse({ ok:true, refresh:true });
           return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
         }
       }
 
       if (request.method === 'PUT' && url.pathname.startsWith('/api/settings/')) {
-        const key = decodeURIComponent(url.pathname.slice('/api/settings/'.length));
+        const key = decodePathPart(url.pathname.slice('/api/settings/'.length));
         if (!SYNC_KEY_RE.test(key)) {
           return jsonResponse({ error: msg(request, 'Invalid setting key.', '设置项无效。') }, 400);
         }
-        const body = await readJsonBody(request);
-        if (!body || typeof body !== 'object' || !('value' in body)) {
+        const body = parseBody(settingPutSchema, await readJsonBody(request));
+        if (!body) {
           return jsonResponse({ error: msg(request, 'Invalid setting value.', '设置内容无效。') }, 400);
         }
         const updatedAt = validTimestamp(body.updatedAt);
+        if (updatedAt == null) return jsonResponse({ error: msg(request, 'Invalid setting timestamp.', '设置时间无效。') }, 400);
         const result = await storeSetting(key, { value:body.value, updatedAt },
-          () => env.DB.prepare('SELECT updated_at, payload FROM journal_settings WHERE username = ? AND key = ?')
-            .bind(session.user, key).first(),
-          async (stamp, serialized, expected) => {
-            const applied = await env.DB.prepare(
-              `INSERT INTO journal_settings (username, key, updated_at, payload)
-               VALUES (?, ?, ?, ?)
-               ON CONFLICT (username, key) DO UPDATE SET
-                 updated_at = excluded.updated_at,
-                 payload = excluded.payload
-               WHERE excluded.updated_at >= journal_settings.updated_at
-                 AND (? IS NULL OR journal_settings.updated_at = ?)`,
-            ).bind(session.user, key, stamp, serialized, expected, expected).run();
-            return applied.meta.changes === 1;
-          });
+          () => syncStore.setting(session.user, key),
+          (...args) => syncStore.putSetting(session.user, key, ...args));
         if (result.status === 413) return jsonResponse({ error:msg(request, 'Settings payload is too large.', '设置数据太大。') }, 413);
         if (result.status === 409) return jsonResponse({ error:msg(request, 'Sync again to merge recent changes.', '有新的更改，请重新同步。') }, 409);
         return jsonResponse({ ok:true, updatedAt:result.updatedAt, refresh:result.refresh });
@@ -396,48 +377,38 @@ export default {
         if (!ai) {
           return jsonResponse({ error: msg(request, 'DeepSeek is not configured on this server.', '服务器尚未配置 DeepSeek。') }, 503);
         }
-        const body = await readJsonBody(request);
+        const body = parseBody(estimateRequestSchema, await readJsonBody(request));
         const { kind, note = '', photo, photos = photo ? [photo] : [], source = 'camera' } = body ?? {};
-        if (
-          !['food', 'drink', 'both'].includes(kind) ||
-          typeof note !== 'string' || note.length > 2400 ||
-          !['camera', 'label', 'photo', 'receipt', 'text'].includes(source) ||
-          !Array.isArray(photos) || photos.length > 4 ||
-          photos.some(image => typeof image !== 'string' || image.length > 1_900_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) ||
-          (!photos.length && !note.trim())
-        ) {
+        if (!body) {
           return jsonResponse({ error: msg(request, 'Select a photo or describe the food and portion.', '请选照片，或描述食物与份量。') }, 400);
         }
+        const release = aiGate.acquire(session.user);
+        if (!release) return jsonResponse({ error: msg(request, 'Too many AI requests are already running. Try again shortly.', '已有太多 AI 请求正在处理，请稍后再试。') }, 429);
         try {
           const result = await ai.estimate({ kind, note, photos, source, lang: isZh(request) ? 'zh' : 'en' });
           return jsonResponse(Array.isArray(result) ? { items: result } : result);
         } catch {
           return jsonResponse({ error: msg(request, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') }, 502);
-        }
+        } finally { release(); }
       }
 
       if (request.method === 'POST' && url.pathname === '/api/ask') {
         if (!ai) {
           return jsonResponse({ error: msg(request, 'Ask AI is not configured on this server.', '服务器尚未配置 Ask AI。') }, 503);
         }
-        const body = await readJsonBody(request);
+        const body = parseBody(askRequestSchema, await readJsonBody(request));
         const { question, facts, history = [], skill, scope = 'meal' } = body ?? {};
-        if (
-          !['meal', 'day'].includes(scope) || typeof question !== 'string' || !question.trim() || question.length > 600 ||
-          !Array.isArray(facts) || facts.length > 25 ||
-          facts.some(fact => !fact || typeof fact.id !== 'string' || fact.id.length > 100 || typeof fact.text !== 'string' || fact.text.length > 950) ||
-          !Array.isArray(history) || history.length > 4 ||
-          history.some(turn => typeof turn?.question !== 'string' || turn.question.length > 600 || typeof turn.answer !== 'string' || turn.answer.length > 2400) ||
-          (skill != null && (typeof skill !== 'string' || skill.length > 3800))
-        ) {
+        if (!body) {
           return jsonResponse({ error: msg(request, 'Check the question and selected meal.', '请检查问题和所选餐食。') }, 400);
         }
+        const release = aiGate.acquire(session.user);
+        if (!release) return jsonResponse({ error: msg(request, 'Too many AI requests are already running. Try again shortly.', '已有太多 AI 请求正在处理，请稍后再试。') }, 429);
         try {
           const result = await ai.ask({ question, facts, history, skill, scope, lang: isZh(request) ? 'zh' : 'en' });
           return jsonResponse(result);
         } catch {
           return jsonResponse({ error: msg(request, 'AI did not return a usable result. Please try again shortly.', 'AI 暂时没有返回可用结果，可以稍后重试。') }, 502);
-        }
+        } finally { release(); }
       }
 
       if (url.pathname.startsWith('/api/reminders/')) {
@@ -447,11 +418,11 @@ export default {
 
       return jsonResponse({ error: msg(request, 'Endpoint not found.', '请求的功能不存在。') }, 404);
     } catch (error) {
-      const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500;
+      const status = [400, 401, 403, 404, 409, 413, 429].includes(error.status) ? error.status : 500;
       if (status === 500) console.error('Worker request failed:', error?.message ?? error);
       return jsonResponse({
         error: status === 413
-          ? msg(request, 'This photo is too large.', '这张照片太大。')
+          ? msg(request, 'The request body is too large.', '请求内容太大。')
           : msg(request, 'Could not complete the request right now.', '暂时无法完成请求。'),
       }, status);
     }

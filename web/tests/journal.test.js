@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { checkConcurrentMeal } from './fixtures/meal-sync.js';
 import 'fake-indexeddb/auto';
@@ -54,6 +57,8 @@ async function verifySession(t, accounts) {
   t.after(() => server.close());
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api`;
+  const health = await fetch(base.slice(0, -4) + '/health');
+  assert.deepEqual(await health.json(), { ok:true });
   const username = `meal_${Date.now()}`;
   const password = 'temp-strong-password';
   const credentials = { username, password, invite: 'join-fittwin-test' };
@@ -82,7 +87,14 @@ async function verifySession(t, accounts) {
   assert.equal(remembered.username, username);
   assert.ok(remembered.expires > Date.now());
   assert.equal((await request('/auth/session', { cookie: cookie + 'x' })).status, 401);
-  assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true, sync: true });
+  assert.deepEqual(await (await request('/config', { cookie })).json(), { ai: true, questions: true, pushKey: '', sync: true });
+  const future = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  assert.equal((await request('/records/future', { method:'PUT', cookie,
+    body:{ record:{ day:'2026-12-06', name:'Future' }, updatedAt:future } })).status, 400);
+  assert.equal((await request('/records/future', { method:'DELETE', cookie,
+    body:{ deletedAt:future } })).status, 400);
+  assert.equal((await request('/settings/future-option', { method:'PUT', cookie,
+    body:{ value:true, updatedAt:future } })).status, 400);
   const key = 'chat-day-2026-12-09';
   const updates = await Promise.all(['a','b','c'].map((id,date) => request('/settings/' + key, {
     method:'PUT', cookie, body:{ updatedAt:100, value:{ turns:[{id,date}] } },
@@ -92,13 +104,22 @@ async function verifySession(t, accounts) {
   const { settings } = await (await request('/sync',{cookie})).json();
   assert.deepEqual(settings[key].value.turns.map(turn=>turn.id), ['a','b','c']);
   const putMeal = (name,updatedAt) => request('/records/lunch', { method:'PUT', cookie,
-    body:{ record:{ day:'2026-12-06',name },updatedAt } });
+    body:{ record:{ day:'2026-12-06',name, legacyField:{ keep:true } },updatedAt } });
   assert.equal((await putMeal('Milk',100)).status,200);
+  const invalidDelete = await request('/records/lunch', { method:'DELETE', cookie, body:[] });
+  assert.equal(invalidDelete.status, 400);
+  const nullDelete = await fetch(base + '/records/lunch', {
+    method:'DELETE', headers:{Cookie:cookie,'Content-Type':'application/json'}, body:'null',
+  });
+  assert.equal(nullDelete.status, 400);
+  assert.equal((await (await request('/sync',{cookie})).json()).records[0].name, 'Milk');
   const olderDelete=await request('/records/lunch',{method:'DELETE',cookie,body:{deletedAt:90}});
   assert.equal(olderDelete.status,200);
   assert.equal((await olderDelete.json()).refresh,true);
   await putMeal('Late retry',100);
-  assert.equal((await (await request('/sync',{cookie})).json()).records[0].name,'Milk');
+  const firstSync = await (await request('/sync',{cookie})).json();
+  assert.equal(firstSync.records[0].name,'Milk');
+  assert.deepEqual(firstSync.records[0].legacyField, { keep:true });
   assert.equal((await request('/records/lunch', { method:'DELETE', cookie, body:{deletedAt:200} })).status,204);
   await putMeal('Late retry',200);
   assert.deepEqual((await (await request('/sync',{cookie})).json()).records,[]);
@@ -155,4 +176,35 @@ test('account API works with PostgreSQL', { skip: !process.env.TEST_DATABASE_URL
   const accounts = await openAccounts(process.env.TEST_DATABASE_URL);
   t.after(() => accounts.close());
   await verifySession(t, accounts);
+});
+
+test('SQLite keeps a logged-out session revoked after the server restarts', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'journal-session-'));
+  const database = join(directory, 'journal.sqlite');
+  const secret = 'persistent-session-secret-for-tests';
+  const accounts1 = await openAccounts('', { sqlitePath: database });
+  const app1 = createJournal({ accounts: accounts1, sessionSecret: secret });
+  const server1 = app1.listen(0, '127.0.0.1');
+  await once(server1, 'listening');
+  const base1 = `http://127.0.0.1:${server1.address().port}/api`;
+  const credentials = { username: `restart_${Date.now()}`, password: 'temp-strong-password' };
+  const registered = await fetch(base1 + '/auth/register', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(credentials),
+  });
+  const cookie = registered.headers.get('set-cookie').split(';')[0];
+  await fetch(base1 + '/auth/logout', { method:'POST', headers:{Cookie:cookie} });
+  await new Promise(resolve => server1.close(resolve));
+  await accounts1.close();
+
+  const accounts2 = await openAccounts('', { sqlitePath: database });
+  const app2 = createJournal({ accounts: accounts2, sessionSecret: secret });
+  const server2 = app2.listen(0, '127.0.0.1');
+  t.after(async () => {
+    await new Promise(resolve => server2.close(resolve));
+    await accounts2.close();
+  });
+  await once(server2, 'listening');
+  const base2 = `http://127.0.0.1:${server2.address().port}/api`;
+  const session = await fetch(base2 + '/auth/session', { headers:{Cookie:cookie} });
+  assert.equal(session.status, 401);
 });

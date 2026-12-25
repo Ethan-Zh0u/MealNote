@@ -3,7 +3,7 @@ import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { getLocal } from '../src/local.js';
 import { saveLocalSetting, syncAccount } from '../src/sync.js';
-import { mergeSetting, stampProfile } from '../shared/setting-sync.js';
+import { mergeSetting, resetChat, stampProfile } from '../shared/setting-sync.js';
 import { storeSetting } from '../server/setting-store.js';
 import { openSqliteAccounts } from '../server/store.js';
 import { putRecipe } from '../shared/supplements.js';
@@ -182,4 +182,52 @@ test('contention and an oversize merged chat never report a successful overwrite
   assert.equal(conflict.status,409);
   const oversized=await storeSetting('chat-day',req('b'.repeat(260000)),()=>current,()=>assert.fail('no write'));
   assert.equal(oversized.status,413);
+});
+
+test('a future setting key never reports a failed conditional write as successful', async () => {
+  const stored = { updated_at: 12, payload: JSON.stringify({ value: 'cloud' }) };
+  const failed = await storeSetting('future-option', { updatedAt: 14, value: 'local' }, () => stored, () => false);
+  assert.equal(failed.status, 409);
+
+  const stale = await storeSetting('future-option', { updatedAt: 12, value: 'local' }, () => stored, () => {
+    throw new Error('a stale value must not write');
+  });
+  assert.equal(stale.status, 200);
+  assert.equal(stale.refresh, true);
+});
+
+test('resetting visible replies from a fast clock preserves unseen messages and stores no reply text', () => {
+  const key = 'chat-day-2026-12-01';
+  const known = { id:'seen', date:80, question:'old question', answer:'old answer' };
+  const legacy = { date:90, answer:'old export' };
+  const independent = { id:'new', date:30, answer:'another device' };
+  const reset = { updatedAt:20, value:resetChat({turns:[known,legacy]},20) };
+  assert.deepEqual(reset.value.clearedAhead,[{id:'seen',date:80},{id:null,date:90}]);
+  const delayed = { updatedAt:40, value:{turns:[known,legacy,independent],task:{sourceTurn:'seen'}} };
+  for (const [a,b] of [[reset,delayed],[delayed,reset]]) {
+    const merged = mergeSetting(key,a,b);
+    assert.deepEqual(merged.value.turns,[independent]);
+    assert.equal(merged.value.task,null);
+    assert.equal(mergeSetting(key,delayed,merged),merged);
+    assert.deepEqual(resetChat(merged.value,100),{turns:[],task:null,clearedAt:100});
+  }
+});
+
+test('a new day chat ignores pre-reset turns but keeps an independent later message', () => {
+  const key = 'chat-day-2026-12-01';
+  const prior = { id:'before', date:10 };
+  const reply = { id:'after', date:25 };
+  const remote = { id:'remote', date:28 };
+  const reset = { updatedAt:20, value:{ turns:[], clearedAt:20, task:null } };
+  const renewed = { updatedAt:25, value:{ turns:[reply], clearedAt:20, task:null } };
+  const delayed = { updatedAt:30, value:{ turns:[prior,remote], task:{ intent:'water_amount', sourceTurn:'before' } } };
+  for (const [a,b] of [[renewed,delayed],[delayed,renewed]]) {
+    const combined = mergeSetting(key,a,b);
+    assert.deepEqual(combined.value.turns,[reply,remote]);
+    assert.equal(combined.value.task,null);
+    assert.equal(combined.value.clearedAt,20);
+    assert.equal(mergeSetting(key,delayed,combined),combined);
+  }
+  assert.deepEqual(mergeSetting(key,reset,{updatedAt:17,value:{turns:[prior]}}).value,reset.value);
+  assert.deepEqual(mergeSetting(key,reset,delayed).value.turns,[remote]);
 });

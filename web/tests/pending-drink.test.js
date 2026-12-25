@@ -69,7 +69,7 @@ test('clearing the full cup invalidates half a cup instead of falling back to an
 test('the pending notification leaves with the drink and the final amount is visible on the same day',async t=>{
   const account=crypto.randomUUID();
   await mount(t,Journal,{account,offline:true});
-  await click('记饮品');await click('拿铁');await click('稍后确认饮用量');
+  await click('更多');await click('手动记一笔');await click('饮品');await click('拿铁');await click('稍后确认饮用量');
   await until(()=>host.querySelector('.pending-row'));
   assert.match(host.querySelector('.day-view').textContent,/通知推送暂未开启/);
   await act(async()=>host.querySelector('.pending-row').click());
@@ -80,7 +80,7 @@ test('the pending notification leaves with the drink and the final amount is vis
   assert.match(host.querySelector('.entry-text').textContent,/175 mL/);
 });
 
-for (const [kind,remove] of [['pending','删除待确认饮品'],['drink','删除这笔记录'],['water','删除这笔白水']])
+for (const [kind,remove] of [['pending','删除待确认饮品'],['drink','删除记录'],['water','删除这笔白水']])
 test('stale deletion explains the conflict on the open '+kind+' screen and refreshes on return',async t=>{
   const account=crypto.randomUUID(),now=Date.now();
   const before={account,created:now,day:localDay(),name:'原记录',kind:kind==='water'?'water':'drink',id:'local',revision:'first',
@@ -92,7 +92,6 @@ test('stale deletion explains the conflict on the open '+kind+' screen and refre
   await mount(t,Journal,{account,offline:true});
   await until(()=>host.querySelector('.pending-row,.entry'));
   await act(async()=>host.querySelector('.pending-row,.entry').click());
-  if (kind==='drink') await click('修改历史与餐食工具');
   await saveRecord({...before,revision:'second',updatedAt:now+100,name:'最新记录'});
   await click(remove);
   const active=host.querySelector('[data-journal-page]:not([hidden])');

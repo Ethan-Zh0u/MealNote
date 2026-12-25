@@ -1,37 +1,30 @@
-// Web Animations interpolates on the display clock between 120 Hz samples.
-export const passageMs = 450;
-export const returnMs = 350;
-function glide(t) {
-  const ramp = .14;
-  if (t >= 1) return 1;
-  if (t < ramp) return t*t/(2*ramp*(1-ramp));
-  if (t > 1-ramp) return 1 - (1-t)**2/(2*ramp*(1-ramp));
-  return (t-ramp/2)/(1-ramp);
+// The question sheet stays opaque. Only the journal behind it loses focus.
+export const passageMs = 300;
+export const returnMs = 220;
+export const passageEasing = 'cubic-bezier(0.2, 0.9, 0.24, 1)';
+
+const REST = 'translate3d(0px, 0px, 0) scale(1)';
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const fmt = value => Number(value.toFixed(3));
+
+// Frames run from open to closed. Opening reverses exactly the same path.
+// Scale around the visible viewport even on a long, scrolled conversation.
+export function screenPassageFrames(origin, width, height, amount = 1) {
+  const x = clamp(((origin?.x ?? width / 2) - width / 2) * .018, -6, 6);
+  const y = clamp((height - (origin?.y ?? height)) * .025 + 4, 4, 12);
+  const scale = fmt(1 - .025 * amount);
+  return [
+    { transform: 'translate3d(' + fmt(x * amount) + 'px, ' + fmt(-y * amount) + 'px, 0) scale(' + scale + ')',
+      opacity: 1 - .06 * amount, filter: 'blur(' + fmt(2 * amount) + 'px)' },
+    { transform: REST, opacity: 1, filter: 'blur(0px)' },
+  ];
 }
 
-export function sampleMotion(frame, reverse = false) {
-  const intervals = (reverse ? returnMs : passageMs) * 120 / 1000;
-  return Array.from({ length:intervals+1 }, (_, index) => {
-    const t = index/intervals;
-    return frame(glide(t), t);
-  });
+export function veilPassageFrames(amount = 1) {
+  return [{ opacity: .12 * amount }, { opacity: 0 }];
 }
 
-// The innermost radius is at least 78% of the nominal radius, even
-// when all three contour harmonics line up. Cover every corner at rest.
-export function rippleFrames({ x, y, width }, w, h, reverse, inner) {
-  const radius = Math.hypot(w/2,h/2)/.78 + 2;
-  return sampleMotion((p,t) => {
-    const center = glide(t/.84);
-    const cx = x + (w/2-x)*center;
-    const cy = y + (h/2-y)*center - 10*Math.sin(Math.PI*center);
-    const start = inner ? 0 : width/2;
-    const spread = inner ? Math.max(0,(t-.09)/.91) : t;
-    const scale = (start+(radius-start)*(inner ? glide(spread) : p))/200;
-    const angle = -68*t;
-    return {
-      transform:`translate3d(${cx-256}px,${cy-256}px,0) rotate(${angle}deg) scale(${scale})`,
-      opacity: Math.min(1,t/.055,inner ? (1-t)/.36 : Math.max(0,(.64-t)/.19)),
-    };
-  }, reverse);
+export function exitPassageFrames(height, amount = 1) {
+  const position = progress => ({ transform: 'translate3d(0, ' + fmt((height + 12) * (1 - progress)) + 'px, 0)' });
+  return [position(amount), position(0)];
 }

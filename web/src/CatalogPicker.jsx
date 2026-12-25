@@ -28,7 +28,7 @@ export function CatalogPicker({ kind, setKind, filter, setFilter, tags, choose, 
     }
   }
   const empty = !saved.length && !results.length;
-  return <div className="stack food-picker">
+  return <div className="sheet stack food-picker">
     {mixed && <div className="segments" role="group" aria-label={tr('Add item', '添加项目')}>
       <button aria-pressed={!drink} onClick={() => { setKind('food'); setFilter(''); }}>{tr('Food', '食物')}</button>
       <button aria-pressed={drink} onClick={() => { setKind('drink'); setFilter(''); }}>{tr('Drink', '饮品')}</button>
@@ -42,7 +42,7 @@ export function CatalogPicker({ kind, setKind, filter, setFilter, tags, choose, 
     {!query && shortcuts}
     {empty && <div className="catalog-miss" role="status">
       <small>{tr('No saved or built-in match.', '常用和食物库里没有找到。')}</small>
-      {ask && <button className="text" type="button" onClick={() => ask(filter.trim())}>
+      {ask && <button className="text" type="button" onClick={() => ask(filter.trim(), kind)}>
         <AskMark />{tr('Estimate with Ask AI', '用 Ask AI 估算')}
       </button>}
     </div>}

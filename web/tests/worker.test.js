@@ -110,6 +110,9 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
   assert.equal(home.status, 200);
   assert.equal(await home.text(), '<html>OK</html>');
 
+  const health = await worker.fetch(new Request('https://fittwin.example/health'), env);
+  assert.deepEqual(await health.json(), { ok: true });
+
   const cfg = await worker.fetch(new Request('https://fittwin.example/api/auth/config'), env);
   assert.deepEqual(await cfg.json(), { inviteRequired: true });
 
@@ -131,13 +134,38 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
   assert.equal((await sess.json()).username, 'alice');
   const config = await worker.fetch(new Request('https://fittwin.example/api/config', { headers: { Cookie: cookie } }), env);
   assert.deepEqual(await config.json(), { ai: true, questions: true, pushKey: '', sync: true });
+  const future = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  for (const [path, method, body] of [
+    ['records/future', 'PUT', { record:{ day:'2026-12-07', name:'Future' }, updatedAt:future }],
+    ['records/future', 'DELETE', { deletedAt:future }],
+    ['settings/future-option', 'PUT', { value:true, updatedAt:future }],
+  ]) {
+    const result = await worker.fetch(new Request(`https://fittwin.example/api/${path}`, {
+      method, headers:{Cookie:cookie,'Content-Type':'application/json'}, body:JSON.stringify(body),
+    }), env);
+    assert.equal(result.status, 400);
+  }
 
   const putRec = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
     method: 'PUT',
     headers: { Cookie: cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ record: { id: 'meal-1', day: '2026-12-07', name: 'Oat latte', created: 1000 }, updatedAt: 2000 }),
+    body: JSON.stringify({ record: { id: 'meal-1', day: '2026-12-07', name: 'Oat latte', created: 1000, legacyField: { keep: true } }, updatedAt: 2000 }),
   }), env);
   assert.equal(putRec.status, 200);
+
+  const invalidDelete = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method:'DELETE', headers:{Cookie:cookie,'Content-Type':'application/json'}, body:'[]',
+  }), env);
+  assert.equal(invalidDelete.status, 400);
+  const nullDelete = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
+    method:'DELETE', headers:{Cookie:cookie,'Content-Type':'application/json'}, body:'null',
+  }), env);
+  assert.equal(nullDelete.status, 400);
+
+  const invalidPath = await worker.fetch(new Request('https://fittwin.example/api/records/%E0%A4%A', {
+    headers:{Cookie:cookie},
+  }), env);
+  assert.equal(invalidPath.status, 400);
 
   const stalePut = await worker.fetch(new Request('https://fittwin.example/api/records/meal-1', {
     method: 'PUT',
@@ -162,6 +190,7 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
   const synced1 = await (await worker.fetch(new Request('https://fittwin.example/api/sync', { headers: { Cookie: cookie } }), env)).json();
   assert.equal(synced1.records.length, 1);
   assert.equal(synced1.records[0].name, 'Oat latte');
+  assert.deepEqual(synced1.records[0].legacyField, { keep: true });
   assert.equal(synced1.records[0].account, 'alice');
   assert.deepEqual(synced1.settings.settings.value, { tags: [{ name: 'Latte', served: 350 }] });
   const key='chat-day-2026-12-07';
@@ -200,6 +229,21 @@ test('Cloudflare Worker authenticates and processes AI calls without an app quot
     assert.equal(result.status, 200);
   }
   assert.equal(calls, 31);
+
+  const badJson = await worker.fetch(new Request('https://fittwin.example/api/records/bad-json', {
+    method:'DELETE', headers:{Cookie:cookie, 'Content-Type':'application/json'}, body:'{',
+  }), env);
+  assert.equal(badJson.status, 400);
+  const oversized = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(8 * 1024 * 1024 + 1));
+      controller.close();
+    },
+  });
+  const tooLarge = await worker.fetch(new Request('https://fittwin.example/api/records/large', {
+    method:'PUT', headers:{Cookie:cookie, 'Content-Type':'application/json'}, body:oversized, duplex:'half',
+  }), env);
+  assert.equal(tooLarge.status, 413);
 
   const out = await worker.fetch(new Request('https://fittwin.example/api/auth/logout', { method: 'POST', headers: { Cookie: cookie } }), env);
   assert.equal(out.status, 204);

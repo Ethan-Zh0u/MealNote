@@ -20,7 +20,7 @@ test('offline meal tools still show saved changes and removal without sending pe
   assert.ok(!current('.skill-chip'));
   assert.match(current('.detail-more').textContent,/已修正容量/);
   assert.match(current('.detail-more').textContent,/技能暂不可用/);
-  assert.ok(button('删除这笔记录'));
+  assert.ok(button('删除记录'));
   await press('.ask-action');
   await until(()=>current('.chat-composer textarea'));
 });
@@ -29,9 +29,9 @@ async function openShortcuts(t, tags = [drink]) {
   const account = crypto.randomUUID();
   await setLocal(account, 'settings', { tags });
   await mount(t, Journal, { account, offline: true });
-  await click('记饮品');
-  await click('管理');
-  await press('.shortcuts .setting');
+  await click('更多');
+  await click('我的常用');
+  await press('.usual-card .usual-actions .icon');
   return account;
 }
 
@@ -41,23 +41,21 @@ test('editing a shortcut has no log controls, keeps the ID and does not log or c
   await type(current('.item-input label input'), '燕麦奶茶');
   await click('450 mL');
   await click('保存修改');
-  await until(() => button('新建'));
+  await until(() => button('新建常用饮品'));
   const { tags } = await getLocal(account, 'settings');
   assert.deepEqual(tags.map(tag => [tag.id, tag.name, tag.served]), [['jasmine', '燕麦奶茶', 450]]);
-  await press('.shortcuts .setting');
+  await press('.usual-card .usual-actions .icon');
   await type(current('.item-input label input'), '放弃这次编辑');
   await click('取消');
-  assert.match(current('.shortcuts .setting').textContent, /燕麦奶茶/);
+  assert.match(current('.usual-card').textContent, /燕麦奶茶/);
   assert.equal((await draftsFor(account)).length, 0);
   assert.equal((await recordsFor(account)).length, 0);
-  await click('返回');
-  await press('.shortcut-card');
+  await click('记一笔');
   await until(() => button('撤销 燕麦奶茶'));
   const [logged] = await recordsFor(account);
   assert.equal(logged.items[0].consumed, 450);
   assert.equal(logged.items[0].name, '燕麦奶茶');
-  await click('管理');
-  await press('.shortcuts .setting');
+  await press('.usual-card .usual-actions .icon');
   const saved = window.confirm;
   t.after(() => { window.confirm = saved; });
   window.confirm = () => false;
@@ -65,7 +63,7 @@ test('editing a shortcut has no log controls, keeps the ID and does not log or c
   assert.ok(button('保存修改'));
   window.confirm = () => true;
   await click('移除常用饮品');
-  await until(() => button('新建'));
+  await until(() => button('新建常用饮品'));
   assert.equal((await getLocal(account,'settings')).tags.length, 0);
   assert.deepEqual(await recordsFor(account), [logged]);
 });
@@ -76,7 +74,7 @@ test('renaming one imported drink with no ID leaves the other imported cup intac
   const account=await openShortcuts(t,[first,second]);
   await type(current('.item-input label input'),'茉莉珍珠奶茶');
   await click('保存修改');
-  await until(()=>button('新建'));
+  await until(()=>button('新建常用饮品'));
   const saved=await getLocal(account,'settings');
   assert.deepEqual(saved.tags.map(tag=>tag.name),['茉莉珍珠奶茶','燕麦拿铁']);
   assert.ok(saved.tags.every(tag=>tag.id));
@@ -100,6 +98,7 @@ test('duplicate sizes and changes from another editor cannot be overwritten whil
 test('new recipes of the same kind remain separate and editing the first preserves intake quantity', async t => {
   const account = crypto.randomUUID();
   await mount(t, Journal, { account, offline: true });
+  await click('更多');
   await click('记补剂');
   for (const name of ['香草', '可可']) {
     await click('蛋白粉');
@@ -132,7 +131,7 @@ test('editing a stale supplement cannot revive a recipe deleted while the editor
   const recipe={kind:'powder',id:'one',name:'可可蛋白粉',grams:30,values:{kcal:120,protein:23},updatedAt:100};
   await setLocal(account,'settings',{supplements:[recipe]});
   await mount(t,Journal,{account,offline:true});
-  await click('记补剂');await press('.recipe-choice');await click('编辑配方');
+  await click('更多');await click('记补剂');await press('.recipe-choice');await click('编辑配方');
   await setLocal(account,'settings',{supplements:[{id:recipe.id,kind:'powder',deleted:true,updatedAt:101}]});
   await click('保存修改');
   assert.match(current('[role=status]').textContent,/配方有变动/);

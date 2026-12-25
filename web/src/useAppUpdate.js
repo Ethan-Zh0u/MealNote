@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { worker } from './api.js';
-import { checkRelease, pageVersion } from './appUpdate.js';
+import { activateRelease, checkRelease, pageVersion } from './appUpdate.js';
+
+const updateLock = 'journal-update';
 
 export function useAppUpdate(safe) {
   const [current] = useState(pageVersion);
@@ -14,7 +16,7 @@ export function useAppUpdate(safe) {
     setTarget(null);
     try {
       const next = await checkRelease(current, worker);
-      if (!next) sessionStorage.removeItem('journal-update');
+      if (!next) window.sessionStorage.removeItem(updateLock);
       setStatus(next ? 'ready' : 'current');
       setTarget(next);
     } catch { setStatus('error'); }
@@ -34,21 +36,48 @@ export function useAppUpdate(safe) {
     };
   }, [check, current]);
 
-  useEffect(() => {
-    if (!safe || !target) return;
-    const timer = setTimeout(() => {
-      if (document.hidden || document.querySelector('[data-journal-page], .ask-passage[data-active]') ||
-        document.querySelector('.quick-ask textarea')?.value) return;
+  useLayoutEffect(() => {
+    if (!current) return;
+    // Hold a shared lock while editing. A different tab must not retire our cache.
+    if (!safe) {
+      if (target) setStatus('ready');
+      if (!navigator.locks) return;
+      let release;
+      const busy = new Promise(resolve => { release = resolve; });
+      void navigator.locks.request(updateLock, { mode: 'shared' }, () => busy).catch(() => setStatus('error'));
+      return release;
+    }
+    if (!target) return;
+    let cancelled = false;
+    const idle = () => !cancelled && !document.hidden &&
+      !document.querySelector('[data-journal-page], dialog[open], .ask-passage[data-active], .quick-ask[data-editing], .date-chip input:focus') &&
+      !document.querySelector('.quick-ask textarea')?.value;
+    async function apply() {
+      if (!idle()) return false;
+      if (window.sessionStorage.getItem(updateLock) === target) throw new Error('Stale shell');
+      setStatus('applying');
+      if (!await activateRelease(target, worker, idle) || !idle()) return false;
+      window.sessionStorage.setItem(updateLock, target);
+      window.location.reload();
+      return true;
+    }
+    async function attempt() {
+      if (cancelled || document.hidden) return;
       try {
-        // A stale network response must not send the user into a reload loop.
-        const key = 'journal-update';
-        if (sessionStorage.getItem(key) === target) throw new Error('Stale shell');
-        sessionStorage.setItem(key, target);
-        window.location.reload();
-      } catch { setStatus('error'); }
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [safe, target]);
+        const applied = navigator.locks
+          ? await navigator.locks.request(updateLock, { ifAvailable: true }, lock => lock && apply())
+          : await apply();
+        if (!applied && !cancelled) {
+          setStatus('ready');
+          timer = setTimeout(attempt, 2000);
+        }
+      } catch {
+        if (!cancelled) { setStatus('error'); setTarget(null); }
+      }
+    }
+    let timer = setTimeout(attempt, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [current, safe, target]);
 
   return { version:current?.slice(0, 8), status, check };
 }

@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canSwitch, checkRelease } from '../src/appUpdate.js';
+import { activateRelease, canSwitch, checkRelease } from '../src/appUpdate.js';
 
 const current = 'aaaaaaaaaaaaaaaa', next = 'bbbbbbbbbbbbbbbb';
 test('switch only on a loaded, idle home without unsaved text or reviews', () => {
   const home = { localReady:true, pages:[], askDrafts:{}, syncState:'synced', offline:false };
   assert.ok(canSwitch(home));
   for (const change of [{ pages:['capture'] }, { pages:['settings'] }, { askDrafts:{ day:{ text:'draft' } } },
-    { askDrafts:{ food:{ preview:{} } } }, { localReady:false }, { offline:true }, { syncState:'syncing' }]) {
+    { askDrafts:{ food:{ preview:{} } } }, { localReady:false }, { offline:true },
+    { syncState:'syncing' }, { syncState:'error' }, { moreOpen:true }, { homeBusy:true }, { pendingWrites:2 }]) {
     assert.equal(canSwitch({ ...home, ...change }), false);
   }
 });
@@ -50,4 +51,39 @@ test('a failed installation or missing version never authorizes a reload', async
   await assert.rejects(checkRelease(current, { update:async () => {}, installing }));
   mock.mock.mockImplementation(async () => Response.json({}));
   await assert.rejects(checkRelease(current, null));
+});
+
+test('installation waits for an idle state before activation', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ version:next }));
+  const candidate = Object.assign(new EventTarget(), {
+    state:'installing',
+    postMessage(message, [port]) {
+      assert.equal(message, 'journal-version');
+      port.postMessage(next);
+      port.close();
+    },
+  });
+  const registration = {
+    installing:candidate,
+    async update() {
+      setTimeout(() => {
+        candidate.state = 'installed';
+        candidate.dispatchEvent(new Event('statechange'));
+      }, 5);
+    },
+  };
+  assert.equal(await checkRelease(current, registration), next);
+  candidate.postMessage = (message, [port] = []) => {
+    if (message === 'journal-version') {
+      port.postMessage(next);
+      port.close();
+      return;
+    }
+    assert.equal(message, 'SKIP_WAITING');
+    setTimeout(() => {
+      candidate.state = 'activated';
+      candidate.dispatchEvent(new Event('statechange'));
+    }, 5);
+  };
+  await activateRelease(next, registration);
 });

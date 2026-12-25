@@ -82,6 +82,16 @@ echo "[1/6] Exporting README.md, LICENSE, and web/ from $SOURCE_SHORT ($SOURCE_S
 git archive "$SOURCE_SHA" -- README.md LICENSE web | tar -x -C "$STAGE_DIR"
 
 echo "[2/6] Running hygiene checks on exported files..."
+# This reviewed D1 migration contains only the journal's CREATE statements.
+# Keep data dumps and unreviewed migrations out of the public repository.
+BASELINE="$STAGE_DIR/web/worker/migrations/0001_initial.sql"
+if [[ -f "$BASELINE" ]]; then
+  EXPECTED_SHA256=7a1e7f29a6455c5432d6e30d8611d9e25b84669a2b1bdc59522e12d030e63e07
+  if [[ "$(shasum -a 256 "$BASELINE" | awk '{print $1}')" != "$EXPECTED_SHA256" ]]; then
+    echo "Unexpected D1 baseline contents. Review the migration before publishing." >&2
+    exit 1
+  fi
+fi
 for required in \
   "README.md" \
   "LICENSE" \
@@ -103,7 +113,7 @@ FORBIDDEN="$(find "$STAGE_DIR" \
      -o -name 'AGENTS.md' \
      -o -name 'WORK_LOG.md' \
      -o -name 'reminders.json' \
-     -o -name '*.sql' \
+     -o \( -name '*.sql' ! -path "$BASELINE" \) \
      -o -name '*.dump' \
      -o -name '*.bak' \
      -o -name '.DS_Store' \

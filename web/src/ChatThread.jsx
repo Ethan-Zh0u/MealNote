@@ -33,6 +33,14 @@ export function formatFactForUser(fact, lang, target, excludesCurrent = false) {
     const kg = text.match(/(\d+(?:\.\d+)?)\s*kg/)?.[1];
     return kg ? (zh ? `体重设置：${kg} kg` : `Body weight: ${kg} kg`) : null;
   }
+  if (id === 'kcal-goal') {
+    const kcal = text.match(/(\d+(?:\.\d+)?)\s*kcal/)?.[1];
+    return kcal ? (zh ? `每日热量目标：${kcal} 千卡` : `Daily calorie target: ${kcal} kcal`) : null;
+  }
+  if (id === 'protein-goal') {
+    const g = text.match(/(\d+(?:\.\d+)?)\s*g/)?.[1];
+    return g ? (zh ? `每日蛋白质目标：${g} g` : `Daily protein target: ${g} g`) : null;
+  }
   if (id === 'journal-day') {
     const date = text.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
     const historical = text.includes('historical');
@@ -102,7 +110,7 @@ function FormattedAnswer({ text, todayDay }) {
   const raw = String(text ?? '');
   const display = raw.startsWith(prefix) ? tr('Today · ', '今天 · ') + raw.slice(prefix.length) : raw;
   const blocks = display.split(/\n+/).map(line => line.trim()).filter(Boolean);
-  if (blocks.length <= 1) return <>{answerLine(display)}</>;
+  if (blocks.length <= 1) return <p>{answerLine(display)}</p>;
   const groups = [];
   for (const line of blocks) {
     const isBullet = /^[-•·]\s+/.test(line);
@@ -146,9 +154,10 @@ export function ContextStrip({ record, day, todayDay, lang, tr }) {
   const parts = [];
   if (items.length === 1) {
     const item = items[0];
+    if (record.pending && item.served > 0) parts.push(tr('Cup size ', '整杯 ') + number(item.served) + ' mL');
     parts.push(record.pending ? tr('Amount unconfirmed', '饮用量待确认') : portionText(item, lang));
     if (total.kcal.known) parts.push(`${number(total.kcal.value)} ${nutrientUnit('kcal', lang)}`);
-    if (item.kind === 'drink') {
+    if (item.kind === 'drink' && !record.pending) {
       const caf = intake(item).caffeine;
       parts.push(caf != null ? `${tr('Caffeine', '咖啡因')} ${number(caf)} mg` : tr('Caffeine not logged', '咖啡因未记录'));
     } else if (total.protein.known) {

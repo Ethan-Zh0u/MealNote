@@ -276,7 +276,8 @@ test('drink shortcut takes a name, one volume and calories, and allows genuine z
 test('back and resume retain draft identity and shortcut mode',async t=>{
   const account = crypto.randomUUID();
   await mount(t,Journal,{account,offline:true});
-  await click('记饮品');
+  await click('更多');
+  await click('我的常用');
   await click('新建常用饮品');
   await type(input('饮品名称'),'新果茶');
   await type(input('整杯容量'), '480');
@@ -294,7 +295,8 @@ test('closing two meals preserves both and saving either reopens only the other'
   const account = crypto.randomUUID();
   await mount(t,Journal,{account,offline:true});
   for (const item of ['水煮蛋','白米饭']) {
-    await click('记食物');
+    await click('更多');
+    await click('手动记一笔');
     await click(item);
     await click(item === '水煮蛋' ? '半个' : '半份');
     await click('返回');
@@ -328,13 +330,15 @@ test('if storage fails, returning keeps the unfinished entry and its amount on s
 });
 
 
-test('food catalogue is available from home without another menu, and still offers photos and labels',async t=>{
+test('manual food logging and secondary tools live cleanly inside the More sheet',async t=>{
   const account=crypto.randomUUID();
   await mount(t, Journal, {account,offline:true});
-  await click('记食物');
-  assert.ok(button('拍食物'));
-  assert.ok(button('拍营养表'));
-  assert.ok(button('相册与订单'));
+  assert.equal(button('记食物'), undefined);
+  await click('更多');
+  for (const action of ['我的常用', '手动记一笔', '记饮水', '记补剂', '相册与订单', '拍营养表']) {
+    assert.ok(button(action), action);
+  }
+  await click('手动记一笔');
   await click('水煮蛋');
   await click('半个');
   await click('保存');
@@ -344,11 +348,13 @@ test('food catalogue is available from home without another menu, and still offe
   assert.match(host.querySelector('.entry-value').textContent,/35.8/);
 });
 
-test('drink search, photos, labels and supplement shortcuts are on the first drink screen', async t => {
+test('manual log sheet supports switching to drink search and logging a half cup', async t => {
   const account = crypto.randomUUID();
   await mount(t, Journal, { account, offline:true });
-  await click('记饮品');
-  for (const action of ['拍饮品','拍杯贴或标签','记白水','训练补剂','新建常用饮品','美式咖啡','拿铁']) assert.ok(button(action), action);
+  await click('更多');
+  await click('手动记一笔');
+  await click('饮品');
+  for (const action of ['美式咖啡','拿铁']) assert.ok(button(action), action);
   assert.ok(!button('蛋白粉'));
   const search = host.querySelector('input[type="search"]');
   assert.ok(search);

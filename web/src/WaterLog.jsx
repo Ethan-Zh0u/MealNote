@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bookmark, Camera, Check, ChevronRight, Coffee, PencilLine, Sparkles, Undo2, X } from 'lucide-react';
 import { amount, recordItems, roundAmount, summarize, validAmount, waterRange } from '../shared/nutrition.js';
 import { revisedRecord } from '../shared/journal-context.js';
+import { validJournalDay } from '../shared/journal-date.js';
 import { api } from './api.js';
 import { Capture } from './Capture.jsx';
 import { useI18n } from './i18n.js';
-import { entryTime, sameRecordVersion } from './local.js';
+import { entryTime, localDay, sameRecordVersion } from './local.js';
 import { Amount, AskEntry, Disclosure, Meta, number, time, Top } from './ui.jsx';
 import { VesselIcon, WaterOverview } from './WaterGraphics.jsx';
 
@@ -21,7 +22,7 @@ function GoalEditor({ settings, save, cancel, busy }) {
   const validGoal = validAmount(amount(goal)) && amount(goal) > 0;
   return <div className="water-panel stack">
     <Amount label={tr('Daily goal (mL)', '每日饮水目标 (mL)')} name="waterGoal" value={goal} onChange={setGoal} />
-    <div className="chips">{[1500,2000,2500].map(n => <button type="button" key={n} aria-pressed={Number(goal) === n}
+    <div className="chips">{[1500, 2000, 2500].map(n => <button type="button" key={n} aria-pressed={Number(goal) === n}
       onClick={() => setGoal(n)}>{number(n)} mL</button>)}</div>
     <Disclosure title={tr('Estimate from weight', '按体重估算')} defaultOpen={!validWeight}>
       <Amount label={tr('Body weight (kg)', '体重 (kg)')} value={weight} onChange={setWeight} max={500} />
@@ -30,11 +31,11 @@ function GoalEditor({ settings, save, cancel, busy }) {
     </Disclosure>
     {(!validWeight || (present(goal) && !validGoal)) && <Meta>{tr('Check the goal and weight.', '请核对饮水目标和体重。')}</Meta>}
     <div className="columns">
-      <button className="secondary" disabled={busy} onClick={cancel}>{tr('Cancel','取消')}</button>
+      <button className="secondary" disabled={busy} onClick={cancel}>{tr('Cancel', '取消')}</button>
       <button className="primary" disabled={busy || !validGoal || !validWeight}
         onClick={() => save({ weight: amount(weight), waterGoal: amount(goal) })}>{tr('Save goal', '保存目标')}</button>
     </div>
-    {settings.waterGoal > 0 && <button className="text" disabled={busy} onClick={() => save({ waterGoal:null })}>
+    {settings.waterGoal > 0 && <button className="text" disabled={busy} onClick={() => save({ waterGoal: null })}>
       {tr('Remove goal', '取消饮水目标')}</button>}
   </div>;
 }
@@ -58,9 +59,9 @@ function VolumeEditor({ photo, ai, add, cancel, busy }) {
     request.current = controller;
     setReading(true); setProblem(''); setEstimated(false); setMl('');
     try {
-      const result = await api('/estimate', { method:'POST', signal:controller.signal, body:{
-        kind:'drink', source:'photo', photos:[photos[0].data],
-        note:'Estimate only the actual water volume shown, leaving unknown values null. ' + memo,
+      const result = await api('/estimate', { method: 'POST', signal: controller.signal, body: {
+        kind: 'drink', source: 'photo', photos: [photos[0].data],
+        note: 'Estimate only the actual water volume shown, leaving unknown values null. ' + memo,
       } });
       if (controller.signal.aborted) return;
       const value = result.items?.[0]?.served;
@@ -73,7 +74,7 @@ function VolumeEditor({ photo, ai, add, cancel, busy }) {
     {photo && <>
       <Capture mode="label" more={1} photos={photos} disabled={reading || busy} onChange={changePhoto} />
       <label>{tr('Note (optional)', '备注（选填）')}<input value={memo} disabled={reading || busy} maxLength={600}
-        onChange={e=>setMemo(e.target.value)} placeholder={tr('e.g., 500 mL bottle', '例如，瓶身标注 500 mL')} /></label>
+        onChange={e => setMemo(e.target.value)} placeholder={tr('e.g., 500 mL bottle', '例如，瓶身标注 500 mL')} /></label>
       {ai ? <button className="secondary ai-inline-btn" disabled={reading || busy || !photos.length} onClick={estimate}>
         <Sparkles size={17} />{reading ? tr('Estimating…', '正在估算…') : tr('Send photo to estimate', '发送照片并估算')}
       </button> : <Meta>{tr('Enter the amount shown on the bottle. The photo is for reference only.', '请对照瓶身刻度填写水量，照片只用于核对。')}</Meta>}
@@ -83,17 +84,17 @@ function VolumeEditor({ photo, ai, add, cancel, busy }) {
     <Amount name="waterVolume" max={5000} label={tr('Amount you drank (mL)', '实际喝了多少 (mL)')}
       value={ml} disabled={busy || reading} onChange={setMl} />
     {present(ml) && !validVolume(ml) && <Meta>{tr('Enter 0.1–5,000 mL per entry.', '每笔可填 0.1–5,000 mL。')}</Meta>}
-    {!photo && <label className="check"><input type="checkbox" checked={shortcut} onChange={e=>setShortcut(e.target.checked)} />
+    {!photo && <label className="check"><input type="checkbox" checked={shortcut} onChange={e => setShortcut(e.target.checked)} />
       {tr('Save as a quick amount', '设为常用水量')}</label>}
     <div className="columns">
       <button className="secondary" disabled={busy} onClick={cancel}>{tr('Cancel', '取消')}</button>
       <button className="primary" disabled={busy || reading || !validVolume(ml)}
-        onClick={()=>add(roundAmount(amount(ml)), memo, shortcut)}>{tr('Add', '添加')}</button>
+        onClick={() => add(roundAmount(amount(ml)), memo, shortcut)}>{tr('Add', '添加')}</button>
     </div>
   </div>;
 }
 
-export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, onEdit, onDrink, onSettings, ask, children }) {
+export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, onEdit, onSettings, onDrink, ask, children }) {
   const { tr } = useI18n();
   const [mode, setMode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -102,9 +103,9 @@ export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, 
   const [added, setAdded] = useState([]);
   const screen = useRef(null);
   useEffect(() => {
-    if (mode) screen.current?.querySelector('.water-panel')?.scrollIntoView({ block:'nearest' });
+    if (mode) screen.current?.querySelector('.water-panel')?.scrollIntoView({ block: 'nearest' });
   }, [mode]);
-  const byDate = records.filter(row => !row.pending && recordItems(row).some(item => ['drink','water'].includes(item.kind)));
+  const byDate = records.filter(row => !row.pending && recordItems(row).some(item => ['drink', 'water'].includes(item.kind)));
   const summary = summarize(byDate).fluid;
   const fluids = byDate.flatMap(recordItems);
   const totalFor = kind => summarize(fluids.filter(item => item.kind === kind)).fluid.value;
@@ -125,12 +126,12 @@ export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, 
     return perform(async () => {
       const saved = await onAdd(volume, note);
       if (saved) setAdded(history => [...history, {
-        id:saved.id, revision:saved.revision, created:saved.created, updatedAt:saved.updatedAt, volume,
+        id: saved.id, revision: saved.revision, created: saved.created, updatedAt: saved.updatedAt, volume,
       }]);
-      setEvent({ key:crypto.randomUUID(), volume });
+      setEvent({ key: crypto.randomUUID(), volume });
       setMode('');
       if (shortcut) {
-        try { await onSettings({ ...settings, customWater:volume }); }
+        try { await onSettings({ ...settings, customWater: volume }); }
         catch { setError(tr('Water logged. Couldn’t save the shortcut.', '水量已记录，常用水量未能保存。')); }
       }
     });
@@ -139,8 +140,8 @@ export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, 
     if (!latest) return;
     return perform(async () => {
       await onUndo(latest);
-      setAdded(history => history.slice(0,-1));
-      setEvent({ key:crypto.randomUUID(), volume:-last.volume });
+      setAdded(history => history.slice(0, -1));
+      setEvent({ key: crypto.randomUUID(), volume: -last.volume });
     });
   }
   const choices = [
@@ -151,10 +152,10 @@ export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, 
   ];
   return <section className="screen water-page" ref={screen}>
     <Top title={tr('Water log', '饮水记录')} back={mode ? () => toggle('') : back} backDisabled={busy}
-      action={<button className="text" onClick={onDrink} disabled={busy}><Coffee size={17}/>{tr('Drinks', '饮品')}</button>} />
+      action={<button className="text" onClick={onDrink} disabled={busy}><Coffee size={17} />{tr('Drinks', '饮品')}</button>} />
     <WaterOverview day={day} summary={summary} plain={totalFor('water')} drinks={totalFor('drink')}
-      goal={settings.waterGoal} event={event} setGoal={()=>toggle('goal')} />
-    {mode === 'goal' && <GoalEditor settings={settings} busy={busy} cancel={()=>toggle('')} save={patch=>perform(async()=>{
+      goal={settings.waterGoal} event={event} setGoal={() => toggle('goal')} />
+    {mode === 'goal' && <GoalEditor settings={settings} busy={busy} cancel={() => toggle('')} save={patch => perform(async () => {
       await onSettings({ ...settings, ...patch }); setMode('');
     })} />}
     {error && <p role="alert" className="error">{error}</p>}
@@ -163,57 +164,60 @@ export function WaterLog({ records, settings, config, day, back, onAdd, onUndo, 
         <h2>{tr('Add water', '记白水')}</h2>
         {latest && onUndo && <div className="water-receipt" role="status">
           <span><Check size={15} /> +{number(last.volume)} mL</span>
-          <button className="text water-undo" disabled={busy} onClick={undo}><Undo2 size={16} />{tr('Undo','撤销')}</button>
+          <button className="text water-undo" disabled={busy} onClick={undo}><Undo2 size={16} />{tr('Undo', '撤销')}</button>
         </div>}
       </div>
       <div className="water-vessels">
         {choices.map(([volume, title, label]) =>
-          <button key={volume} type="button" disabled={busy} data-volume={volume} onClick={()=>addWater(volume)}>
+          <button key={volume} type="button" disabled={busy} data-volume={volume} onClick={() => addWater(volume)}>
             <VesselIcon volume={volume} active={event?.volume === volume ? event.key : null} />
             <span><small>{title}</small><strong>+{label}</strong></span>
           </button>)}
       </div>
       {validVolume(settings.customWater) && <div className="water-custom">
-        <button type="button" className="vessel-custom" disabled={busy} onClick={()=>addWater(settings.customWater)}>
-          <Bookmark size={17} />{tr('Saved amount','常用水量')}<strong>+{number(settings.customWater)} mL</strong>
+        <button type="button" className="vessel-custom" disabled={busy} onClick={() => addWater(settings.customWater)}>
+          <Bookmark size={17} />{tr('Saved amount', '常用水量')}<strong>+{number(settings.customWater)} mL</strong>
         </button>
         <button type="button" aria-label={tr('Remove quick amount', '移除常用水量')} className="icon" disabled={busy}
-          onClick={()=>perform(()=>onSettings({ ...settings, customWater:null }))}><X size={17}/></button>
+          onClick={() => perform(() => onSettings({ ...settings, customWater: null }))}><X size={17} /></button>
       </div>}
       <div className="water-options">
-        <button type="button" disabled={busy} aria-expanded={mode==='custom'} onClick={()=>toggle('custom')}>
-          <PencilLine size={17}/>{tr('Custom amount', '自定水量')}</button>
-        <button type="button" disabled={busy} aria-expanded={mode==='photo'} onClick={()=>toggle('photo')}>
-          <Camera size={18}/>{config.ai ? tr('Use a photo', '拍照估水量') : tr('Check a photo', '对照照片')}</button>
+        <button type="button" disabled={busy} aria-expanded={mode === 'custom'} onClick={() => toggle('custom')}>
+          <PencilLine size={17} />{tr('Custom amount', '自定水量')}</button>
+        <button type="button" disabled={busy} aria-expanded={mode === 'photo'} onClick={() => toggle('photo')}>
+          <Camera size={18} />{config.ai ? tr('Use a photo', '拍照估水量') : tr('Check a photo', '对照照片')}</button>
       </div>
-      {['custom','photo'].includes(mode) && <VolumeEditor key={mode} photo={mode==='photo'} busy={busy}
-        ai={config.ai} add={addWater} cancel={()=>toggle('')} />}
+      {['custom', 'photo'].includes(mode) && <VolumeEditor key={mode} photo={mode === 'photo'} busy={busy}
+        ai={config.ai} add={addWater} cancel={() => toggle('')} />}
     </section>
-    <AskEntry onClick={ask} disabled={busy}>{tr('Log water or check your total.', '记水量，也能查总量。')}</AskEntry>
+    {children}
     {!!byDate.length && <div className="fluid-log">
       <h2>{tr('Fluid log', '饮水明细')}</h2>
-      {byDate.map(record => {
+      <div className="fluid-list">{byDate.map(record => {
         const fluid = summarize([record]).fluid;
-        return <button type="button" key={record.id} onClick={()=>onEdit(record)}>
+        return <button type="button" key={record.id} onClick={() => onEdit(record)}>
           <time>{time(record)}</time><span>{record.name}</span>
-          <strong>{fluid.value == null ? tr('Unknown','水量未知') : number(fluid.value)+' mL'+(fluid.known<fluid.total?'*':'')}</strong>
-          <ChevronRight size={16}/>
+          <strong>{fluid.value == null ? tr('Unknown', '水量未知') : number(fluid.value) + ' mL' + (fluid.known < fluid.total ? '*' : '')}</strong>
+          <ChevronRight size={16} />
         </button>;
-      })}
+      })}</div>
     </div>}
-    {children}
+    <AskEntry onClick={ask} disabled={busy}>{tr('Log water or check your total.', '记水量，也能查总量。')}</AskEntry>
   </section>;
 }
 
 export function WaterEdit({ record, close, save, remove, ask }) {
   const { tr } = useI18n();
+  const today = localDay();
+  const [entryDay, setEntryDay] = useState(record.day);
   const [clock, setClock] = useState(new Date(record.created).toTimeString().slice(0, 5));
   const current = recordItems(record)[0];
   const [ml, setMl] = useState(current.consumed ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const created = entryTime(record.day, clock, record.created);
-  const valid = validVolume(ml) && !!clock && created <= Date.now();
+  const validDay = validJournalDay(entryDay, today);
+  const created = validDay ? entryTime(entryDay, clock, record.created) : Infinity;
+  const valid = validVolume(ml) && validDay && !!clock && created <= Date.now();
   async function work(action) {
     if (busy) return;
     setBusy(true); setError('');
@@ -224,22 +228,36 @@ export function WaterEdit({ record, close, save, remove, ask }) {
   function commit() {
     if (!valid) return;
     const value = roundAmount(Number(ml));
-    const served = current.served > current.consumed ? Math.max(current.served,value) : value;
-    const next = revisedRecord(record, { ...current, served, consumed:value, servingFraction:null });
-    return work(() => save({ ...next, created, ...(created !== record.created && {period:undefined}) }));
+    const served = current.served > current.consumed ? Math.max(current.served, value) : value;
+    const next = revisedRecord(record, { ...current, served, consumed: value, servingFraction: null });
+    return work(() => save({
+      ...next,
+      day: entryDay,
+      created,
+      ...((created !== record.created || entryDay !== record.day) && { period: undefined }),
+    }));
+  }
+  function back() {
+    const initialClock = new Date(record.created).toTimeString().slice(0, 5);
+    const changed = entryDay !== record.day || clock !== initialClock || String(ml) !== String(current.consumed ?? '');
+    if (changed && !window.confirm(tr('Discard unsaved changes?', '放弃未保存的修改？'))) return;
+    close();
   }
   return <section className="screen water-page">
-    <Top title={tr('Edit water', '修改饮水')} day={record.day} back={close} backDisabled={busy} />
-    <AskEntry onClick={ask} disabled={busy}>{tr('Change the amount or ask about fluids.', '改水量或查当天的饮水记录。')}</AskEntry>
-    <div className="columns">
-      <Amount name="waterVolume" label={tr('Volume (mL)', '水量 (mL)')} max={5000} value={ml} onChange={setMl}/>
-      <label>{tr('Time', '时间')}<input type="time" value={clock} onChange={e=>setClock(e.target.value)}/></label>
+    <Top title={tr('Edit water', '修改饮水')} day={entryDay} back={back} backDisabled={busy} />
+    <div className="sheet stack">
+      <div className="columns">
+        <Amount name="waterVolume" label={tr('Volume (mL)', '水量 (mL)')} max={5000} value={ml} onChange={setMl} />
+        <label>{tr('Time', '时间')}<input type="time" value={clock} onChange={e => setClock(e.target.value)} /></label>
+      </div>
+      <label>{tr('Date', '日期')}<input type="date" value={entryDay} max={today} onChange={e => setEntryDay(e.target.value)} /></label>
+      <div className="chips">{[250, 500, 550, 1500].map(n => <button key={n} aria-pressed={Number(ml) === n}
+        onClick={() => setMl(n)}>{n === 1500 ? '1.5 L' : n + ' mL'}</button>)}</div>
+      {!valid && <Meta>{tr('Check the amount, date and time.', '请核对水量、日期和时间。')}</Meta>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <button className="primary" disabled={busy || !valid} onClick={commit}>{tr('Save', '保存')}</button>
     </div>
-    <div className="chips">{[250,500,550,1500].map(n=><button key={n} aria-pressed={Number(ml)===n}
-      onClick={()=>setMl(n)}>{n===1500 ? '1.5 L' : n+' mL'}</button>)}</div>
-    {!valid && <Meta>{tr('Check the amount and time.', '请核对水量和时间。')}</Meta>}
-    {error && <p role="alert" className="error">{error}</p>}
-    <button className="primary" disabled={busy || !valid} onClick={commit}>{tr('Save','保存')}</button>
-    <button className="text" onClick={() => work(remove)} disabled={busy}>{tr('Delete water entry', '删除这笔白水')}</button>
+    {ask && <AskEntry onClick={ask} disabled={busy}>{tr('Change the amount or ask about fluids.', '改水量或查当天的饮水记录。')}</AskEntry>}
+    <button className="text danger-action" onClick={() => work(remove)} disabled={busy}>{tr('Delete water entry', '删除这笔白水')}</button>
   </section>;
 }

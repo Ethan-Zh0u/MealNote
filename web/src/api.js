@@ -18,7 +18,10 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     if (signal?.aborted || issue.name === 'AbortError') throw issue;
     throw Object.assign(new Error(unavailable), { status:response.status, invalidResponse:true });
   }
-  if (!response.ok) throw Object.assign(new Error(typeof result?.error === 'string' ? result.error : unavailable), { status: response.status });
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new CustomEvent('journal-auth-expired'));
+    throw Object.assign(new Error(typeof result?.error === 'string' ? result.error : unavailable), { status: response.status });
+  }
   return result;
 }
 

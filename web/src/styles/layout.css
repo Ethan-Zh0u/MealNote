@@ -1,0 +1,137 @@
+/* Layout primitives, the page stack and navigation bars. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.stack { display: grid; gap: 12px; align-content: start; }
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 12px;
+}
+
+.journal { position: relative; min-height: 100dvh; }
+
+/* Every page is opaque and owns a full viewport, so a page sliding over
+   another never shows the canvas through it. Bars and docks use sticky
+   positioning, which keeps working while a page is being transformed. */
+.journal > .journal-home,
+.journal > [data-journal-page] {
+  position: relative;
+  min-height: 100dvh;
+  background: var(--canvas);
+}
+.journal > [data-journal-page] { display: flex; flex-direction: column; }
+.screen {
+  flex: 1;
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--gutter) calc(var(--safe-bottom) + 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.screen > h2 { margin-top: 8px; font-size: var(--t-title3); }
+.screen > .muted { padding: 0 4px; }
+.screen > .text, .screen > .danger-action { align-self: center; }
+.screen > .primary { align-self: stretch; }
+
+/* iOS navigation bar: back on the leading edge, centred title, action on the
+   trailing edge. One translucent layer, no hard rule under it. */
+.screen-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  min-height: calc(var(--safe-top) + 52px);
+  margin: 0 calc(var(--gutter) * -1);
+  padding: var(--safe-top) 4px 0;
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(16px);
+  backdrop-filter: saturate(1.4) blur(16px);
+}
+/* A page that a sheet covers steps back (iOS sheet depth). */
+.home-stage, .journal > [data-journal-page] > .screen {
+  transition: transform var(--d-nav) var(--spring-nav), opacity var(--d-nav) ease, filter var(--d-nav) ease;
+}
+[data-receded] { transform: scale(0.967); opacity: 0.94; filter: blur(1px); }
+.screen-bar h1 {
+  grid-row: 1;
+  grid-column: 2;
+  max-width: 62vw;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-bar h1 time {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-caption);
+  font-weight: 500;
+}
+.screen-back {
+  grid-row: 1;
+  grid-column: 1;
+  justify-self: start;
+  gap: 0;
+  padding: 0 12px 0 4px;
+  color: var(--accent-deep);
+  font-size: var(--t-body);
+  font-weight: 400;
+}
+.screen-action { grid-row: 1; grid-column: 3; justify-self: end; display: flex; padding-right: 4px; }
+.screen-action:empty { display: none; }
+.screen-action .text { color: var(--accent-deep); font-size: var(--t-body); }
+
+/* Sticky action area at the thumb edge of long forms. Screens that carry a
+   sticky footer own their own bottom safe-area inset so trailing notices or
+   feedback toasts never leave a dead white band below the action bar. */
+.screen:has(.screen-actions, .chat-composer, .skill-form) { padding-bottom: 0; }
+.screen > .stack:has(> .screen-actions) { flex: 1; display: flex; flex-direction: column; }
+.screen-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  gap: 8px;
+  margin: auto calc(var(--gutter) * -1) 0;
+  padding: 20px var(--gutter) calc(var(--safe-bottom) + 14px);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--canvas) 0%, transparent), var(--canvas) 22px);
+}
+.screen-actions > .row { justify-content: center; }
+.sticky-feedback { box-shadow: var(--shadow-card); }
+
+/* Temporary layers that carry a page or sheet through its exit. */
+.motion-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--canvas);
+}
+.motion-layer[data-depth=below], .journal > [data-plane=below] { z-index: 0; }
+.journal > [data-plane=above] { z-index: 2; }
+.journal > [data-plane=above], .motion-layer[data-depth=above] {
+  box-shadow: -6px 0 24px #34231816, -1px 0 #3423180a;
+}
+.motion-viewport, .motion-menu { position: absolute; inset: 0; overflow: hidden; }
+.motion-menu { z-index: 30; }
+.motion-backdrop { position: absolute; inset: 0; }
+.motion-menu > .more-sheet { position: absolute; }
+.motion-layer[data-depth=sheet] { z-index: 60; background: none; }
+.motion-layer .motion-page { display: flex; flex-direction: column; min-height: 100dvh; }
+.motion-layer *, .motion-layer *::before, .motion-layer *::after {
+  pointer-events: none !important;
+  animation: none !important;
+  transition: none !important;
+}

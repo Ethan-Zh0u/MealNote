@@ -278,6 +278,7 @@ test('a draft deletion cannot delete the stored meal', async t=>{
 test('saved supplement goes to the homepage once and recipe-only saves stay off the timeline',async t=>{
   const account=crypto.randomUUID();
   await mount(t,Journal,{account,offline:true});
+  await click('更多');
   await click('记补剂');
   await click('增肌粉');
   await click('按常规增肌粉估算 (50 g/勺)');
@@ -401,11 +402,11 @@ test('an unknown evidence ID does not hide the answer or invent support for it',
   assert.ok(!button('记录依据'));
 });
 
-test('empty chat offers shortcut creation without contacting the model until the user finishes typing',async t=>{
-  await conversation(t,()=>assert.fail('no call while preparing a shortcut'));
-  await click('建常用标签');
-  assert.match(host.querySelector('.chat-composer textarea').value,/创建/);
-  await until(() => host.querySelector('.chat-composer textarea') === document.activeElement, 'Shortcut should focus the composer');
+test('empty chat offers log template without contacting the model until the user finishes typing',async t=>{
+  await conversation(t,()=>assert.fail('no call while preparing a log'));
+  await click('记一餐');
+  assert.match(host.querySelector('.chat-composer textarea').value,/帮我记/);
+  await until(() => host.querySelector('.chat-composer textarea') === document.activeElement, 'Template should focus the composer');
 });
 
 test('water questions use the named date offline and exclude pending cups', async t => {

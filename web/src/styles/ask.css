@@ -1,0 +1,352 @@
+/* The pen is still at rest. A pending reply is the only looping motion. */
+.ask-mark {
+  --nib-cut: var(--surface);
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ai-ink);
+}
+.ask-mark svg { width: 100%; height: 100%; overflow: visible; }
+.ask-drop { fill: #c17442; transform-box: fill-box; transform-origin: center; }
+.ask-mark[data-state=thinking] .ask-spark { animation: nib-think 1.35s ease-in-out infinite; }
+.ask-mark[data-state=thinking] .ask-drop { animation: drop-think 1.35s ease-in-out infinite; }
+.ask-mark[data-state=saved] { color: var(--positive-ink); }
+.ask-mark[data-state=saved] svg { width: 100%; height: 100%; stroke: currentColor; }
+.saved-ring { stroke: currentColor; stroke-width: 1.6; fill: var(--positive-tint); transform-box: fill-box; transform-origin: center; animation: pop-in var(--d-bouncy) var(--spring-bouncy) both; }
+.saved-check { stroke: currentColor; stroke-width: 2.2; stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw-check 520ms 120ms var(--spring-smooth) both; }
+
+/* The resting composer uses the same paper as the journal. */
+.quick-field, .ask-field {
+  border: 1px solid rgba(88, 57, 63, 0.13);
+  background: rgba(255, 253, 249, 0.96);
+  box-shadow: 0 1px 2px #58393f0a, 0 5px 15px #58393f0d, inset 0 1px 0 #fff;
+  transition: border-color 180ms ease, box-shadow 220ms ease;
+}
+.quick-field:focus-within, .ask-field:focus-within {
+  border-color: #93788f;
+  box-shadow: 0 0 0 3px #80547a14, 0 6px 18px #58393f12;
+}
+
+/* A thin shadow follows the leading edge of the question sheet. */
+.ask-passage {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--ai-ink);
+  pointer-events: none;
+  visibility: hidden;
+}
+.ask-passage[data-active] { visibility: visible; }
+.journal > [data-plane][data-passage], .motion-layer[data-depth][data-passage] {
+  overflow: clip;
+  box-shadow: 0 -6px 24px #34231819, 0 -1px #3423180a;
+}
+
+/* ---- Conversation page -------------------------------------------------- */
+.conversation { gap: 14px; }
+.ask-head-title { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.ask-head-title .ask-mark { width: 22px; height: 22px; }
+.chat-new-btn { gap: 4px; padding: 0 8px; white-space: nowrap; }
+@media (max-width: 359px) {
+  .chat-new-btn { width: var(--tap); }
+  .chat-new-btn span { display: none; }
+}
+.chat-status-bar {
+  width: 100%;
+  min-height: var(--tap);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-inner);
+  background: var(--glass);
+  color: var(--accent-deep);
+  font-size: var(--t-sub);
+  font-weight: 500;
+}
+.chat-status-bar > span { flex: 1; min-width: 0; color: var(--ink-2); text-align: left; text-wrap: balance; }
+@media (max-width: 359px) {
+  .chat-status-bar { gap: 4px; padding: 5px 7px 5px 10px; font-size: var(--t-foot); }
+  .prompts .prompt-templates .template-chip { gap: 6px; padding-inline: 10px; font-size: var(--t-sub); }
+}
+.detail-ask-head { display: grid; gap: 6px; padding: 4px 4px 0; }
+.detail-ask-head h2 { font-size: var(--t-title2); }
+.context-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+
+/* On short phones the choices still clear the composer. */
+.ask-welcome { display: grid; gap: 24px; padding-top: 6px; }
+.daily-welcome { padding-top: clamp(8px, 5dvh, 64px); }
+.welcome-intro { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.ai-orb {
+  position: relative;
+  width: 126px;
+  height: 108px;
+  margin-bottom: 8px;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+.ai-light {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke-width: 0.85;
+  stroke: #b778587a;
+  fill: #efc8aa40;
+  animation: ink-arrive 540ms var(--spring-smooth) both;
+}
+.ai-light ellipse:nth-child(2) { fill: #bb98c045; stroke: #936a976b; }
+.ai-light ellipse:last-child { fill: #ffffff67; stroke: #fff; }
+.welcome-intro .ask-mark {
+  position: relative;
+  --nib-cut: var(--ai-ink);
+  color: #fffaf7;
+  width: 56%;
+  aspect-ratio: 1;
+  height: auto;
+  background: radial-gradient(circle at 30% 10%, #97738d, #604961 70%);
+  border-radius: 50%;
+  box-shadow: 0 5px 12px #53345120, inset 0 1px 1px #ffffff60;
+}
+.welcome-intro .ask-mark svg { width: 82%; height: 82%; }
+.welcome-intro .ask-drop { fill: #ffd49f; }
+.ask-aura { stroke: #fff7ec3d; stroke-width: 0.35; }
+.welcome-intro h2 { font-size: clamp(1.4rem, 7vw, 1.75rem); line-height: 1.25; letter-spacing: -0.015em; }
+.welcome-intro p { max-width: 23em; color: var(--ink-2); font-size: var(--t-sub); line-height: 1.48; text-wrap: balance; }
+.prompts { display: grid; gap: 14px; width: 100%; max-width: 30rem; margin: 0 auto; }
+.prompts button {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  gap: 10px;
+  padding: 10px 15px;
+  color: var(--ink);
+  font-size: var(--t-callout);
+  text-align: left;
+}
+.prompts button > span { flex: 1; min-width: 0; }
+.prompts button > svg:last-child { color: var(--ink-3); }
+.prompt-templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr)); gap: 10px; }
+.prompts .template-chip {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-inner);
+  background: var(--surface);
+  padding-inline: 13px;
+}
+.template-chip > svg:first-child { color: var(--accent); }
+.template-chip[data-icon=water] > svg:first-child { color: var(--water-ink); }
+.prompt-examples { overflow: hidden; border: 1px solid var(--rule); border-radius: 20px; background: var(--glass); }
+.prompt-examples button { border-radius: 0; }
+.prompt-examples button + button { box-shadow: inset 0 1px var(--hairline); }
+@media (max-height: 700px) {
+  .conversation { gap: 9px; }
+  .ask-welcome { padding-top: 0; gap: 14px; }
+  .welcome-intro { gap: 4px; }
+  .ai-orb { width: 78px; height: 68px; margin: 0; }
+  .prompts { gap: 9px; }
+  .prompts button { min-height: 45px; padding-block: 7px; }
+}
+@media (max-height: 600px) {
+  .ai-orb { width: 62px; height: 54px; }
+  .welcome-intro p { display: none; }
+  .ask-welcome { gap: 10px; }
+  .prompts .template-chip > svg:last-child { display: none; }
+}
+
+@media (max-height: 480px) {
+  .ai-orb { display: none; }
+}
+
+/* Turns */
+.chat-log { display: grid; gap: 22px; }
+.chat-turn { display: grid; gap: 10px; animation: rise-in var(--d-snappy) var(--spring-snappy) both; }
+.chat-turn[data-new=false] { animation: none; }
+.user-message {
+  justify-self: end;
+  max-width: min(84%, 30em);
+  padding: 11px 15px;
+  border-radius: 22px 22px 7px 22px;
+  background: var(--ai-ink);
+  color: #fdf6ec;
+  font-size: var(--t-callout);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  transform-origin: 100% 100%;
+}
+.user-message small { display: block; margin-bottom: 2px; color: #cdbbaa; font-size: var(--t-caption); text-decoration: line-through; }
+.reply-line {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.reply-line > .ask-mark { width: 26px; height: 26px; margin-top: 1px; }
+.reply-body { display: block; font-size: var(--t-callout); line-height: 1.55; overflow-wrap: anywhere; }
+.chat-turn:not(.proposal) .reply-line > .reply-body {
+  justify-self: start;
+  padding: 11px 15px;
+  border: 1px solid var(--rule);
+  border-radius: 7px 20px 20px;
+  background: var(--surface);
+}
+.reply-body > * + * { margin-top: 10px; }
+.ask-waiting > span:last-child { align-self: center; color: var(--ink-2); font-size: var(--t-sub); }
+.bubble-lines { display: grid; gap: 8px; }
+.bubble-list { display: grid; gap: 4px; padding-left: 1.2em; }
+.measured { font-weight: 600; font-variant-numeric: tabular-nums; }
+.saved-reply .reply-body { color: var(--ink); }
+.chat-turn > .chips, .chat-turn > .text, .chat-turn > .portion-choices { margin-left: 36px; }
+.view-record { justify-self: start; margin-left: 26px; }
+.action-chips { gap: 8px; }
+
+.portion-choices {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.portion-choices .row {
+  width: 100%;
+  min-height: 52px;
+  flex-wrap: nowrap;
+  padding: 8px 14px;
+  border-radius: 0;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+}
+.portion-choices .row + .row { box-shadow: inset 0 1px 0 var(--hairline); }
+.portion-choices > .text { justify-self: start; margin: 4px; }
+
+/* Review card for a proposed entry */
+.proposal { scroll-margin-top: calc(var(--safe-top) + 64px); }
+.proposal .reply-line.proposal-heading { align-items: center; }
+.proposal-heading .reply-body > .row { flex-wrap: nowrap; }
+.proposal-heading h2 { font-size: var(--t-body); font-weight: 500; }
+.next-review { color: var(--ink-2); font-size: var(--t-foot); }
+.proposal-body {
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  gap: 14px;
+}
+.proposal-body h2 { font-size: var(--t-body); font-weight: 500; line-height: 1.4; }
+.proposal-body > .primary { width: 100%; }
+.proposal-other { justify-content: center; }
+.removal-lines { display: grid; border: 1px solid var(--rule); border-radius: var(--r-inner); background: var(--canvas); }
+.removal-lines .row { min-height: 44px; padding: 8px 14px; flex-wrap: nowrap; }
+.removal-lines .row + .row { box-shadow: inset 0 1px 0 var(--hairline); }
+.removal-lines small { color: var(--ink-2); }
+
+/* ---- Composer ------------------------------------------------------------ */
+.chat-composer, .skill-form {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: auto calc(var(--gutter) * -1) 0;
+  padding: 16px var(--gutter) calc(var(--safe-bottom) + 12px);
+  background: linear-gradient(transparent, var(--canvas) 16px);
+}
+/* A short viewport or larger text must leave the whole confirmation card
+   reachable. Let the field follow the actions when both need the same space. */
+@media (max-height: 630px) {
+  .conversation:has(.ask-welcome, .proposal) .chat-composer { position: static; padding-top: 6px; }
+  .conversation:has(.ask-welcome) .chat-log:empty,
+  .conversation:has(.ask-welcome) .chat-end { display: none; }
+  .conversation .chat-inline-notice:has(.text) .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--tap); }
+  .conversation .chat-inline-notice .icon { grid-column: 3; }
+  .conversation .chat-inline-notice .row .text { font-size: var(--t-foot); }
+}
+.chat-end { height: 1px; margin-top: -14px; }
+.chat-quick-strip {
+  display: flex;
+  gap: 8px;
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 2px var(--gutter) 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--gutter);
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 28px), transparent);
+}
+.chat-quick-strip::-webkit-scrollbar { display: none; }
+.chat-quick-strip button {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  font-size: var(--t-sub);
+  font-weight: 500;
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+.ask-field {
+  display: flex;
+  align-items: flex-end;
+  min-height: 58px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 29px;
+}
+.ask-field[data-waiting=true] .ai-send { background: var(--ink); }
+.ai-send:disabled { opacity: 1; background: var(--fill-strong); color: var(--surface); }
+.chat-pending-banner, .chat-inline-notice {
+  min-height: var(--tap);
+  flex-wrap: nowrap;
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--r-inner);
+  font-size: var(--t-sub);
+}
+.chat-pending-banner {
+  border: 1px solid color-mix(in srgb, var(--caution) 24%, transparent);
+  background: var(--caution-tint);
+  color: var(--caution-ink);
+}
+.chat-pending-banner .text { color: inherit; font-weight: 500; }
+.chat-inline-notice > span { flex: 1; min-width: 0; padding: 8px 0; }
+.chat-inline-notice .row { gap: 0; }
+.chat-inline-notice:has(.text) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.chat-inline-notice:has(.text) > span { padding: 8px 12px 0 0; }
+.chat-inline-notice .row .text { padding-inline: 5px; font-size: var(--t-sub); }
+.chat-inline-notice .icon { margin-left: auto; }
+.chat-inline-notice .text, .chat-inline-notice .icon { color: inherit; }
+.skill-form label { color: var(--ink-2); }
+
+/* Ask AI entry inside a record */
+.ask-action {
+  width: 100%;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  text-align: left;
+}
+.ask-action:active:not(:disabled) { transform: scale(0.985); }
+.ask-action .ask-mark { width: 30px; height: 30px; }
+.ask-body { min-width: 0; display: grid; gap: 2px; }
+.ask-title { font-size: var(--t-body); font-weight: 500; }
+.ask-summary { color: var(--ink-2); font-size: var(--t-foot); font-weight: 400; line-height: 1.4; }
+.ask-action > svg:last-child { color: var(--ink-4); }

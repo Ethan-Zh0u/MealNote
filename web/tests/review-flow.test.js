@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { act, button, click, conversation, day, host, say, type, until, visibleText, window } from './fixtures/ui.js';
+import { act, button, click, conversation, day, EntryDetails, host, mount, say, type, until, visibleText, window } from './fixtures/ui.js';
 import { intake } from '../shared/nutrition.js';
+import { applyUpdates } from '../shared/conversation.js';
 
 const rice = { id:'r',name:'米饭',kind:'food',served:150,consumed:150,nutrition:{kcal:180} };
 const milk = { id:'m',name:'牛奶',kind:'drink',served:250,consumed:250,nutrition:{kcal:160} };
@@ -88,66 +89,70 @@ test('a drink substitution, a portion correction and a question stay on one edit
   assert.deepEqual(logs.map(items=>items.map(i=>[i.name,i.consumed])),[[['白米饭',100],['美式咖啡',200]]]);
 });
 
-test('manual editing in chat opens one review, keeps unchanged rows out of history and needs no AI', async t => {
+test('inline detail editing keeps unchanged rows out of history and needs no AI', async t => {
   const writes = [];
-  await conversation(t, () => assert.fail('no model'), { initial:meal, save:async row=>writes.push(row) });
-  await click('手动修改');
-  assert.equal(host.querySelectorAll('.proposal .meal-row').length, 2);
-  assert.equal(host.querySelectorAll('.proposal .diff-row').length, 0);
-  assert.ok(button('确认修改').disabled);
+  await mount(t, EntryDetails, {
+    record: meal, skills: [], questions: false, ai: false,
+    close: () => {}, edit: () => {}, ask: () => {}, remove: async () => {},
+    onEdit: async (before, updates) => {
+      const next = applyUpdates(before, updates);
+      writes.push(next);
+      return next;
+    },
+  });
   await click('调整 牛奶');
   await click('半杯');
-  assert.equal(host.querySelectorAll('.proposal .diff-row').length, 1);
-  assert.match(host.querySelector('.proposal-total').textContent, /260 千卡/);
-  await click('确认修改');
+  assert.match(host.querySelector('.detail-energy').textContent, /260/);
+  await click('保存修改');
   assert.equal(writes.length, 1);
-  assert.deepEqual(writes[0].items.map(i => [i.id,i.consumed]), [['r',150],['m',125]]);
-  assert.deepEqual(writes[0].portionHistory.map(i=>i.name), ['牛奶']);
-  assert.match(writes[0].conversation.at(-1).answer, /整餐合计 260 千卡/);
+  assert.deepEqual(writes[0].items.map(i => [i.id, i.consumed]), [['r', 150], ['m', 125]]);
+  assert.deepEqual(writes[0].portionHistory.map(i => i.name), ['牛奶']);
 });
 
-test('manual edits never confirm a pending zero or discard the receipt on a valid intake', async t => {
+test('chat proposal edits on a pending drink never confirm zero and can save shortcut atomically', async t => {
   const writes = [];
-  const initial = { ...meal, name:milk.name, kind:'drink', pending:true, remindAt:42, items:[{...milk, consumed:null}] };
+  const initial = { ...meal, name: milk.name, kind: 'drink', pending: true, remindAt: 42, items: [{ ...milk, consumed: null }] };
   await conversation(t, () => assert.fail('no model'), { initial,
-    onConfirmPending:async (...args) => writes.push(args), save:() => assert.fail('no second write'),
-    onPreset:() => assert.fail('shortcut and confirmed record must be written together') });
-  await click('手动修改');
+    onConfirmPending: async (...args) => writes.push(args), save: () => assert.fail('no second write'),
+    onPreset: () => assert.fail('shortcut and confirmed record must be written together') });
+  await say('我只喝了半杯');
+  await click('调整 牛奶');
   const field = host.querySelector('.proposal .amount-line input');
-  await type(field,'0');
-  assert.match(host.textContent,/大于 0/);
+  await type(field, '0');
+  assert.match(host.textContent, /大于 0/);
   assert.ok(button('确认饮用量').disabled);
   await say('确认');
-  assert.equal(writes.length,0);
-  await type(field,'125');
+  assert.equal(writes.length, 0);
+  await type(field, '125');
   await act(async () => host.querySelector('.proposal input[type=checkbox]').click());
   await click('确认饮用量');
-  assert.equal(writes.length,1);
+  assert.equal(writes.length, 1);
   const [[next, close, previous, shortcut]] = writes;
   assert.equal(close, true);
   assert.equal(previous.pending, true);
   assert.equal(next.pending, false);
   assert.equal(next.remindAt, null);
-  assert.match(next.conversation.at(-1).answer,/125 mL/);
-  assert.equal(shortcut.consumed,250);
+  assert.match(next.conversation.at(-1).answer, /125 mL/);
+  assert.equal(shortcut.consumed, 250);
 });
 
-test('an unfinished chat row explains what is missing and avoids a misleading full meal total', async t=>{
-  await conversation(t,()=>assert.fail('no model'),{initial:meal});
-  await click('手动修改');
+test('an unfinished inline detail row explains what is missing and hides a misleading full meal total', async t => {
+  await mount(t, EntryDetails, {
+    record: meal, skills: [], questions: false, ai: false,
+    close: () => {}, edit: () => {}, ask: () => {}, remove: async () => {},
+    onEdit: async () => assert.fail('must not save invalid'),
+  });
   await click('调整 牛奶');
-  await type(host.querySelector('.portion-input input'),'');
+  await type(host.querySelector('.portion-input input'), '');
   await click('调整 米饭');
-  assert.ok(button('确认修改').disabled);
-  assert.match(button('调整 牛奶').textContent,/填写本次用量/);
-  assert.doesNotMatch(host.querySelector('.proposal').textContent,/整餐合计180 千卡/);
+  assert.ok(button('保存修改').disabled);
+  assert.match(button('调整 牛奶').textContent, /填写本次用量/);
+  assert.doesNotMatch(host.querySelector('.detail-energy').textContent, /180 千卡/);
   await click('调整 牛奶');
-  await type(host.querySelector('.portion-input input'),'250');
-  assert.equal(host.querySelectorAll('.proposal .diff-row').length,0);
+  await type(host.querySelector('.portion-input input'), '250');
   await click('修改名称和营养');
-  await type(host.querySelector('.item-input input'),'低脂牛奶');
-  assert.equal(host.querySelectorAll('.proposal .diff-row').length,0);
-  assert.match(host.querySelector('.meal-lines').textContent,/低脂牛奶/);
+  await type(host.querySelector('.item-input input'), '低脂牛奶');
+  assert.match(host.querySelector('.detail-items').textContent, /低脂牛奶/);
 });
 
 test('two corrections to the same saved meal are reviewed and written together',async t => {

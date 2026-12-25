@@ -46,7 +46,7 @@ test('an unknown drink can become a shortcut and returns to the same chat withou
   assert.equal((await getLocal(account,'settings')).tags[0].served,420);
   assert.equal((await recordsFor(account)).length,0);
   await click('关闭');
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>host.querySelector('.reply-body'));
   assert.equal(button('手动创建'),undefined);
 });
@@ -88,13 +88,12 @@ test('Ask AI opens the conversation with the unsent home draft and returns it wi
   assert.equal((await recordsFor(account)).length,0);
 });
 
-test('opening the daily conversation displays three evenly spaced orbits without sending a question', async t => {
+test('opening the daily conversation displays the Ask AI fountain-pen emblem without sending a question', async t => {
   await conversation(t, () => assert.fail('opening Ask AI must not send a request'));
-  await until(() => host.querySelector('.welcome-intro .ask-atom'));
-  const tracks = host.querySelectorAll('.welcome-intro .orbit-track');
-  assert.deepEqual(Array.from(tracks, track => track.style.transform),
-    ['rotate(0deg)', 'rotate(120deg)', 'rotate(240deg)']);
-  assert.equal(host.querySelectorAll('.welcome-intro .orbit-light').length, 3);
+  await until(() => host.querySelector('.welcome-intro .ask-spark'));
+  assert.ok(host.querySelector('.welcome-intro .ask-nib'));
+  assert.ok(host.querySelector('.welcome-intro .ask-drop'));
+  assert.ok(host.querySelector('.welcome-intro .ask-aura'));
 });
 
 test('a receipt can answer a follow-up and a day query counts every saved meal',async t=>{
@@ -168,11 +167,13 @@ test('the day stays visible during backfill and changes after midnight only on a
   await advance();
   assert.equal(date.value,'2026-11-30');
   assert.equal(homeField().value,'吃了一个苹果');
-  await click('记饮品');
+  await click('更多');
+  await click('手动记一笔');
   assert.equal(host.querySelector('.screen-bar time').dateTime,'2026-11-30');
   await click('返回');await click('回到今天');
   assert.equal(date.value,'2026-12-01');
   assert.equal(homeField().value,'');
+  await click('更多');
   await click('记补剂');
   await advance();
   assert.equal(date.value,'2026-12-01');
@@ -342,64 +343,63 @@ for (const offline of [true,false]) test('unresolved meal goes straight to one m
   assert.equal((await recordsFor(account)).length,1);
 });
 
-test('offline quick actions only advertise working local logs and questions', async t => {
+test('offline Ask AI welcome only advertises working local logs and questions', async t => {
   const account=crypto.randomUUID();
   await mount(t, Journal, { account, offline:true });
   assert.ok(!button('下一餐吃什么？'));
   assert.ok(!button('建常用标签'));
-  await click('查热量');
+  await click('Ask AI');
+  await until(()=>button('今天吃了多少热量？'));
+  await click('今天吃了多少热量？');
   await until(()=>host.querySelector('.reply-body'));
   assert.ok(!host.querySelector('[role=alert]'));
   await click('关闭');
-  await click('记水量');
-  await until(()=>button('250 mL'));
-  await click('250 mL');
+  await click('Ask AI');
+  await say('记 250 mL 水');
   await until(()=>button('保存到日志'));
   await click('保存到日志');
   await click('关闭');
   assert.equal((await recordsFor(account))[0].items[0].consumed,250);
 });
 
-test('drink shortcuts undo the exact cup and the drink and water links never create a navigation loop', async t=>{
+test('unified usuals log and undo the exact cup without circular water-drink navigation', async t=>{
   const account=crypto.randomUUID();
   await setLocal(account,'settings',{tags:[{id:'tea',kind:'drink',name:'茶',served:300,consumed:300,nutrition:{kcal:5}}]});
   await mount(t,Journal,{account,offline:true});
-  await click('记饮品');
-  await click('记白水');
-  await click('饮品');
+  await click('更多');
+  await click('我的常用');
   assert.equal(host.querySelectorAll('[data-journal-page]').length,1);
-  const logCup = () => act(async()=>host.querySelector('.shortcut-card').click());
-  await logCup();
+  await click('记一笔');
   await until(()=>button('撤销 茶'));
   const [first]=await recordsFor(account);
-  await logCup();
+  await click('记一笔');
   await until(()=>host.querySelectorAll('.entry').length===2);
   await click('撤销 茶');
   assert.deepEqual((await recordsFor(account)).map(row=>row.id),[first.id]);
   await click('返回');
   assert.equal(host.querySelectorAll('.entry').length,1);
+  await click('更多');
   await click('记饮水');
+  assert.ok(button('饮品'));
   await click('饮品');
-  await click('记白水');
+  await until(() => host.querySelector('[data-journal-page="editor"]:not([hidden])'));
+  await click('返回');
+  await until(() => button('饮品'));
   assert.equal(host.querySelectorAll('[data-journal-page]').length,1);
-  await logCup();
-  await until(()=>button('撤销 茶'));
-  await click('撤销 茶');
-  assert.deepEqual((await recordsFor(account)).map(row=>row.id),[first.id]);
 });
 
 
-test('closing Ask AI after making a recipe opens that recipe on the supplement page', async t => {
+test('creating a supplement recipe in Ask AI makes it available in supplements', async t => {
   const {account}=await journal(t,{action:{type:'supplement_preset',kind:'powder',product:'甲牌乳清蛋白粉'}});
-  await click('记饮品');
-  await click('训练补剂');
-  await click('蛋白粉');
-  await act(async()=>[...host.querySelectorAll('.ask-action')].find(b=>!b.closest('[hidden]')).click());
+  await click('Ask AI');
   await say('帮我建立甲牌乳清蛋白粉的标签');
   await click('按常规蛋白粉估算 (30 g/勺)');
   await click('只保存常用配方');
   await until(()=>!host.querySelector('.proposal'));
   await click('关闭');
+  await click('更多');
+  await click('记补剂');
+  await act(async()=>host.querySelector('.recipe-choice').click());
   assert.match(host.querySelector('.recipe-title').textContent,/甲牌乳清蛋白粉/);
   await click('1.5 勺');
   await click('记录本次摄入');
@@ -410,7 +410,7 @@ test('closing Ask AI after making a recipe opens that recipe on the supplement p
 });
 
 
-test('home opens supplements directly, including saved recipes and unfinished labels', async t => {
+test('More sheet opens supplements directly, including saved recipes and unfinished labels', async t => {
   const account = crypto.randomUUID();
   await setLocal(account, 'settings', { supplements: [
     { id: 'other', kind: 'powder', name: '香草乳清', grams: 30, values: { kcal: 120, protein: 24 } },
@@ -419,6 +419,7 @@ test('home opens supplements directly, including saved recipes and unfinished la
     { id: 'gone', kind: 'gel', name: '已删除', deleted: true },
   ] });
   await mount(t, Journal, { account, offline: true });
+  await click('更多');
   await click('记补剂');
   const shelf = host.querySelector('.supplement-shelf');
   assert.match(shelf.textContent, /草莓增肌粉.*草稿/);
@@ -465,7 +466,7 @@ test('home and chat share unfinished text for the selected day, without auto-sen
   yesterday.setDate(yesterday.getDate()-1);
   const date = host.querySelector('input[type=date]');
   await type(homeField(),'我的午餐有');
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>composer()?.value === '我的午餐有');
   await type(composer(),'我的午餐有米饭');
   await click('关闭');
@@ -522,7 +523,7 @@ async function reviewSession(t) {
     if (checkpoint) tab.setItem('fittwin-journal-review-v1',checkpoint);
     root=createRoot(host);
     await act(async()=>root.render(React.createElement(LanguageProvider,{},React.createElement(Journal,{account:who,offline:true}))));
-    await until(()=>host.querySelector('.journal[aria-busy=false]') && button('对话记录'));
+    await until(()=>host.querySelector('.journal[aria-busy=false]') && button('Ask AI'));
   }
   t.after(async()=>{ tab.clear(); await act(async()=>root.unmount()); });
   await reload();
@@ -539,17 +540,17 @@ test('a stale tab checkpoint never submits an already saved meal again and prese
   assert.ok(stale);
   await say('保存');
   await reload(account,stale);
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   assert.match(host.querySelector('.proposal').textContent,/150 g.*中午/);
   await say('保存');
   await reload(account,stale);
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   assert.match(host.querySelector('.proposal').textContent,/200 mL.*晚上/);
   await say('保存');
   await reload(account,stale);
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>host.querySelector('.reply-body'));
   assert.equal(host.querySelector('.proposal'),null);
   const rows=await recordsFor(account);
@@ -570,14 +571,14 @@ test('a reload between confirmations resumes only the unsaved meals and their or
   await type(composer(),'这句没有发送');
   await reload();
   assert.match(host.querySelector('.quick-ask').textContent,/继续核对/);
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   assert.equal(composer().value,'');
   assert.match(host.querySelector('.proposal').textContent,/75 g.*中午/);
   await say('保存');
   await click('关闭');
   await reload();
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   assert.match(host.querySelector('.proposal').textContent,/200 mL.*晚上/);
   await say('保存');
@@ -601,13 +602,13 @@ test('refresh can resume a submitted review in the same tab without submitting a
   await reload();
   assert.match(host.querySelector('.quick-ask').textContent,/继续核对/);
   assert.equal((await recordsFor(account)).length,0);
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   assert.equal(composer().value,'');
   assert.match(host.querySelector('.proposal').textContent,/120 mL/);
   await click('关闭');
   await reload();
-  await click('对话记录');
+  await click('Ask AI');
   await until(()=>button('保存到日志'));
   await click('保存到日志');
   await until(()=>button('查看记录'));
@@ -643,6 +644,7 @@ test('one confirmation logs a supplement and saves a full-scoop recipe while pre
   await click('返回');
   await click('关闭');
   assert.match(host.querySelector('.entry-value').textContent, /180 千卡/);
+  await click('更多');
   await click('记补剂');
   await act(async()=>host.querySelector('.recipe-choice').click());
   assert.equal(button('1 勺').getAttribute('aria-pressed'),'true');
@@ -655,7 +657,7 @@ test('the pending, preview and saved reply share a single mark and do not replay
   const origin = host.querySelector('.chat-turn .ask-mark');
   const question = host.querySelector('.user-message');
   assert.equal(origin.dataset.state,'thinking');
-  assert.ok(origin.querySelector('.ask-atom'));
+  assert.ok(origin.querySelector('.ask-spark'));
   await act(async()=>resolve(mixedLunch));
   assert.equal(host.querySelector('.proposal .ask-mark'),origin);
   assert.equal(origin.dataset.state,'preview');
@@ -723,14 +725,16 @@ test('separate entries retain their own links and editing one detail retires onl
 test('a missed drink search can go straight to Ask AI with the typed query and return to the same search', async t => {
   const { calls, account } = await journal(t,{action:{type:'log',kind:'drink',description:'珍珠鲜奶'},
     estimate:{items:[{kind:'drink',name:'珍珠鲜奶',served:400,nutrition:{kcal:220}}]}});
-  await click('记饮品');
+  await click('更多');
+  await click('手动记一笔');
+  await click('饮品');
   const search=host.querySelector('input[type=search]');
   await type(search,'珍珠鲜奶');
-  assert.ok(button('拍杯贴或标签'));
   assert.equal(calls.length,0);
   await click('用 Ask AI 估算');
   await until(()=>button('保存到日志'));
   assert.equal(calls[0].question,'帮我记 珍珠鲜奶');
+  assert.match(calls[0].facts.find(fact => fact.id === 'view').text, /View: drink\./);
   await click('保存到日志');
   await until(()=>button('查看记录'));
   await click('关闭');

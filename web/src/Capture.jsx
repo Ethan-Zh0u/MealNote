@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Check, Crop, ImagePlus, X } from 'lucide-react';
+import { Check, Crop, X } from 'lucide-react';
+import { LogIcon } from './LogIcon.jsx';
 import { cropImage, rotateImage, shot } from './capture.js';
 import { useI18n } from './i18n.js';
 import { jpeg } from './local.js';
@@ -199,7 +200,7 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
       label: tr('Keep the cup sticker or nutrition label in focus', '对准杯贴或营养表，拍清文字'),
     })[mode];
 
-  const library = <label className="secondary file camera-library"><ImagePlus size={20} />{tr('Library', '相册')}
+  const library = <label className="secondary file camera-library"><LogIcon icon="evidence" size={19} />{tr('Library', '相册')}
     <input type="file" accept="image/*" aria-label={tr('Choose photo', '选择照片')}
       multiple={more - photos.length > 1} onChange={files} disabled={busy || disabled} />
   </label>;
@@ -241,9 +242,14 @@ export function Capture({ photos, onChange, mode, onMode, onCancel, onUseFirst, 
         <button disabled={busy || disabled} aria-pressed={mode === 'overhead'} onClick={() => onMode('double')}>{tr('Two angles', '双角度')}</button>
       </div>}
       <div className="columns">
-        {status ? <label className="secondary file"><Camera size={18} />{tr('Phone camera', '手机拍照')}<input type="file" accept="image/*" capture="environment" onChange={files} disabled={busy || disabled} /></label> :
+        {status ? <div className="stack">
           <button type="button" className="primary" onClick={openCamera} disabled={busy || disabled}>
-            <Camera size={18} />{photos.length ? tr('Next photo', '再拍一张') : tr('Take photo', '拍照')}
+            <LogIcon icon="capture" size={18} />{tr('Retry camera', '重试相机')}
+          </button>
+          <label className="secondary file"><LogIcon icon="capture" size={18} />{tr('Phone camera', '手机拍照')}<input type="file" accept="image/*" capture="environment" onChange={files} disabled={busy || disabled} /></label>
+        </div> :
+          <button type="button" className="primary" onClick={openCamera} disabled={busy || disabled}>
+            <LogIcon icon="capture" size={18} />{photos.length ? tr('Next photo', '再拍一张') : tr('Take photo', '拍照')}
           </button>}
         {library}
       </div>

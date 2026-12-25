@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -99,4 +99,12 @@ test('unsent reminder survives a process restart without retaining meal records'
   });
   assert.equal(delivered, '/?drink=sample');
   restored.close();
+});
+
+test('a malformed reminder queue does not prevent the server from starting', async t => {
+  const path = join(await mkdtemp(join(tmpdir(), 'journal-reminders-bad-')), 'jobs.json');
+  await writeFile(path, '{not-json');
+  const queue = reminders(path, () => assert.fail('a malformed job must not be delivered'));
+  t.after(() => queue.close());
+  assert.doesNotThrow(() => queue.cancel('missing'));
 });

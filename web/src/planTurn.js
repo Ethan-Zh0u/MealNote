@@ -50,8 +50,8 @@ function singleItemTurn(q, item, label, preview, current) {
     return { proposal:{ ...preview, type:type === 'delete_entry' ? type : preview?.type ?? type,
       unscaledServing:null, items:[change], before:preview?.before ?? item } };
   }
-  if (item.kind === 'drink' && /^(?:把这杯)?(?:设为常用|存为常用饮品|存为常用|保存标签|save (?:as )?(?:a )?(?:drink )?(?:shortcut|preset))[。!.]?$/i.test(q)) {
-    return { proposal:{ type:'preset', items:[drinkPreset(item)] } };
+  if (item.kind !== 'water' && /^(?:把这[杯份餐顿个])?(?:设为常用|存为常用(?:饮品|餐食)?|保存(?:常用|标签)|save (?:as )?(?:a )?(?:drink |meal )?(?:shortcut|preset|usual))[。!.]?$/i.test(q)) {
+    return { proposal: { type: 'preset', items: [item.kind === 'drink' ? drinkPreset(item) : { ...item, id: crypto.randomUUID() }] } };
   }
   return null;
 }

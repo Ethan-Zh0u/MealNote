@@ -3,32 +3,9 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
+import { parseSyncedRows } from '../shared/sync-rows.js';
 
 const defaultSqlitePath = fileURLToPath(new URL('../data/journal.sqlite', import.meta.url));
-
-function parseSyncedRows(username, recRows, setRows) {
-  const records = [];
-  const deleted = [];
-  for (const row of recRows) {
-    if (row.deleted_at) {
-      deleted.push({ id: row.id, deletedAt: Number(row.deleted_at) });
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(row.payload);
-      if (parsed && typeof parsed === 'object') {
-        records.push({ ...parsed, id: row.id, day: row.day || parsed.day, account: username, updatedAt: Number(row.updated_at) });
-      }
-    } catch { /* Ignore malformed payload. */ }
-  }
-  const settings = {};
-  for (const row of setRows) {
-    try {
-      settings[row.key] = { value: JSON.parse(row.payload), updatedAt: Number(row.updated_at) };
-    } catch { /* Ignore malformed payload. */ }
-  }
-  return { records, deleted, settings };
-}
 
 export function openSqliteAccounts(dbPath = defaultSqlitePath) {
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
@@ -54,6 +31,12 @@ export function openSqliteAccounts(dbPath = defaultSqlitePath) {
       payload TEXT NOT NULL,
       PRIMARY KEY (username, key)
     );
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      signature TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_journal_records_user_day
+      ON journal_records (username, day);
   `);
   const insertUser = db.prepare('INSERT OR IGNORE INTO journal_users (username, password_hash) VALUES (?, ?)');
   const selectHash = db.prepare('SELECT password_hash FROM journal_users WHERE username = ?');
@@ -61,6 +44,9 @@ export function openSqliteAccounts(dbPath = defaultSqlitePath) {
   const selectRec = db.prepare('SELECT updated_at, deleted_at, payload FROM journal_records WHERE username = ? AND id = ?');
   const selectSets = db.prepare('SELECT key, updated_at, payload FROM journal_settings WHERE username = ?');
   const selectSet = db.prepare('SELECT updated_at, payload FROM journal_settings WHERE username = ? AND key = ?');
+  const selectRevoked = db.prepare('SELECT 1 FROM revoked_sessions WHERE signature = ? AND expires_at > ?');
+  const insertRevoked = db.prepare('INSERT OR REPLACE INTO revoked_sessions (signature, expires_at) VALUES (?, ?)');
+  const deleteRevoked = db.prepare('DELETE FROM revoked_sessions WHERE expires_at <= ?');
   const upsertRec = db.prepare(`
     INSERT INTO journal_records (username, id, day, updated_at, deleted_at, payload)
     VALUES (?, ?, ?, ?, NULL, ?)
@@ -97,6 +83,15 @@ export function openSqliteAccounts(dbPath = defaultSqlitePath) {
     },
     async hashFor(username) {
       return selectHash.get(username)?.password_hash;
+    },
+    async isSessionRevoked(signature, now) {
+      return Boolean(selectRevoked.get(signature, now));
+    },
+    async revokeSession(signature, expiresAt) {
+      insertRevoked.run(signature, expiresAt);
+    },
+    async sweepRevokedSessions(now) {
+      deleteRevoked.run(now);
     },
     async sync(username) {
       return parseSyncedRows(username, selectRecs.all(username), selectSets.all(username));
@@ -150,6 +145,16 @@ export async function openAccounts(connectionString, { sqlitePath } = {}) {
         PRIMARY KEY (username, key)
       )
     `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_journal_records_user_day
+        ON journal_records (username, day)
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS revoked_sessions (
+        signature TEXT PRIMARY KEY,
+        expires_at BIGINT NOT NULL
+      )
+    `);
   } catch (error) {
     await pool.end();
     throw error;
@@ -165,6 +170,19 @@ export async function openAccounts(connectionString, { sqlitePath } = {}) {
     async hashFor(username) {
       const { rows } = await pool.query('SELECT password_hash FROM journal_users WHERE username=$1', [username]);
       return rows[0]?.password_hash;
+    },
+    async isSessionRevoked(signature, now) {
+      const result = await pool.query('SELECT 1 FROM revoked_sessions WHERE signature=$1 AND expires_at>$2', [signature, now]);
+      return result.rowCount > 0;
+    },
+    async revokeSession(signature, expiresAt) {
+      await pool.query(
+        'INSERT INTO revoked_sessions (signature, expires_at) VALUES ($1, $2) ON CONFLICT (signature) DO UPDATE SET expires_at=EXCLUDED.expires_at',
+        [signature, expiresAt],
+      );
+    },
+    async sweepRevokedSessions(now) {
+      await pool.query('DELETE FROM revoked_sessions WHERE expires_at <= $1', [now]);
     },
     async sync(username) {
       const recRows = (await pool.query(

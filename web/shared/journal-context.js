@@ -133,6 +133,12 @@ export function dayFacts(records, day, settings = {}) {
   if (validAmount(settings.weight) && settings.weight > 0) {
     facts.push({ id: 'user-weight', text: `User body weight: ${settings.weight} kg.` });
   }
+  if (validAmount(settings.kcalGoal) && settings.kcalGoal > 0) {
+    facts.push({ id: 'kcal-goal', text: `Daily calorie target: ${settings.kcalGoal} kcal.` });
+  }
+  if (validAmount(settings.proteinGoal) && settings.proteinGoal > 0) {
+    facts.push({ id: 'protein-goal', text: `Daily protein target: ${settings.proteinGoal} g.` });
+  }
   if (settings.waterGoal > 0) {
     facts.push({
       id: 'water-goal',
@@ -158,6 +164,20 @@ export function drinkPreset(item) {
     served,
     consumed: served,
     servingFraction: served == null ? 1 : null,
+  };
+}
+
+export function mealPreset(items, name, lang = 'en') {
+  const cleaned = (items ?? []).filter(item => item && item.kind !== 'water').map(item => ({
+    ...item,
+    id: crypto.randomUUID(),
+  }));
+  const title = (name?.trim() || mealName(cleaned, { lang })).slice(0, 100);
+  return {
+    id: crypto.randomUUID(),
+    name: title,
+    items: cleaned,
+    updatedAt: Date.now(),
   };
 }
 
@@ -388,7 +408,12 @@ export function journalContext({
   };
   const relevant = entries => [...entries].sort((a,b) => rank(b) - rank(a));
   const tags = relevant(settings.tags ?? []).slice(0, 12);
-  if (tags.length) facts.push({ id: 'shortcuts', text: tags.map((tag, i) => `preset-${i + 1}: ${tag.name}`).join('; ').slice(0, 940) });
+  const meals = relevant((settings.meals ?? []).filter(m => m?.name && m?.items?.length)).slice(0, 12);
+  const shortcutParts = [
+    ...tags.map((tag, i) => `preset-${i + 1}: ${tag.name}`),
+    ...meals.map((meal, i) => `meal-${i + 1}: ${meal.name}`),
+  ];
+  if (shortcutParts.length) facts.push({ id: 'shortcuts', text: shortcutParts.join('; ').slice(0, 940) });
   for (const kind of Object.keys(supplementNames)) {
     const recipes = relevant(recipesFor(settings, kind).filter(r => !r.draft));
     if (!recipes.length) continue;
@@ -419,7 +444,10 @@ export function journalContext({
     facts.push({ id: 'day-including-current', text: 'Full saved day including this entry: ' + compactDaySummary([...rows, current], day) });
   }
   const available = [...drafts, ...relevant(targets)].slice(0, Math.max(0, 25 - facts.length));
-  const byId = new Map(tags.map((item, i) => [`preset-${i + 1}`, { item, origin: 'preset' }]));
+  const byId = new Map([
+    ...tags.map((item, i) => [`preset-${i + 1}`, { item, origin: 'preset' }]),
+    ...meals.map((meal, i) => [`meal-${i + 1}`, { meal, items: meal.items, origin: 'meal-preset' }]),
+  ]);
   available.forEach((target, i) => {
     const id = `item-${i + 1}`;
     const { item, origin, row } = target;
@@ -578,33 +606,35 @@ function validOperation(op, targets) {
   return !!value.id || !!op.estimate || (typeof value.description === 'string' && !!value.description.trim());
 }
 
+const isShortcut = target => target?.origin === 'preset' || target?.origin === 'meal-preset';
+
 export async function resolveAction(reply, targets, estimate, settings = {}, lang = 'en') {
   if (!validOperation(reply,targets)) return null;
   const { change, action, labelUpdate, removeItem, deleteEntry } = reply;
 
   if (deleteEntry) {
     const target = deleteEntry.id ? targets.get(deleteEntry.id) : [...targets.values()].find(t => t.origin === 'current');
-    if (!target || target.origin === 'preset') return null;
+    if (!target || isShortcut(target)) return null;
     return { type: 'delete_entry', items: [target.item], target };
   }
 
   if (removeItem?.id) {
     const target = targets.get(removeItem.id);
-    if (!target || target.origin === 'preset') return null;
+    if (!target || isShortcut(target)) return null;
     return { type: 'remove_item', items: [target.item], target };
   }
 
   if (labelUpdate?.id) {
     const target = targets.get(labelUpdate.id);
-    const updated = target && target.origin !== 'preset' ? applyLabelUpdate(target.item, labelUpdate) : null;
+    const updated = target && !isShortcut(target) ? applyLabelUpdate(target.item, labelUpdate) : null;
     if (!updated) return null;
     return { type: 'update', items: [updated], target, before: target.item };
   }
 
   const target = targets.get(change?.id ?? action?.id);
   if (change) {
-    const item = target && applyPortion(target.item, change);
-    if (!item || target.origin === 'preset') return null;
+    const item = target && !isShortcut(target) ? applyPortion(target.item, change) : null;
+    if (!item) return null;
     // Pending drink with 0 consumed ("I poured it all out") routes cleanly to delete confirmation.
     if (target.row?.pending && item.consumed === 0) {
       return { type: 'delete_entry', items: [target.item], target };
@@ -646,11 +676,18 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
   }
 
   if (!['log', 'replace', 'preset', 'append'].includes(action.type)) return null;
-  if (action.type === 'replace' && (!target || target.item.kind !== action.kind || target.origin === 'preset')) return null;
+  if (action.type === 'replace' && (!target || isShortcut(target) || target.item.kind !== action.kind)) return null;
 
   if (target && !['replace', 'append'].includes(action.type)) {
-    if (action.type === 'preset' && target.item.kind !== 'drink') return null;
-    const item = target.item.kind === 'drink' ? drinkPreset(target.item) : { ...target.item, id:crypto.randomUUID() };
+    if (target.origin === 'meal-preset') {
+      if (action.type === 'preset') return { type: 'preset', items: target.items.map(i => ({ ...i, id: crypto.randomUUID() })) };
+      const copies = target.items.map(i => {
+        const copy = { ...i, id: crypto.randomUUID() };
+        return action.type === 'log' && action.portion ? applyPortion(copy, action.portion) : copy;
+      });
+      return copies.every(Boolean) ? { type: action.type, items: copies } : null;
+    }
+    const item = target.item.kind === 'drink' ? drinkPreset(target.item) : { ...target.item, id: crypto.randomUUID() };
     const requested = action.type === 'log' && action.portion ? applyPortion(item, action.portion) : item;
     return requested ? { type: action.type, items: [requested] } : null;
   }
@@ -689,9 +726,7 @@ export async function resolveAction(reply, targets, estimate, settings = {}, lan
     }
   }
 
-  if (!items.length || (!['log', 'append'].includes(action.type) && items.length !== 1)) return null;
-
-  if (action.type === 'preset' && (items[0].kind !== 'drink' || amountUnit(items[0]) !== 'mL')) return null;
+  if (!items.length || (!['log', 'append', 'preset'].includes(action.type) && items.length !== 1)) return null;
   if (action.type === 'replace') {
     const old = target.item;
     let next = items[0];

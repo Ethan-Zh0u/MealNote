@@ -1,0 +1,103 @@
+/* Keyframes and entrance choreography. Interactive motion (pages, sheets,
+   digits) runs through src/motion.js with the same springs. This file is
+   imported last, and the reduced-motion block below is its final rule. */
+
+@keyframes settle {
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes marker-swipe { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes ink-arrive {
+  from { transform: scale(.92) rotate(-8deg); opacity: .48; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes day-next {
+  from { opacity: 0; transform: translate3d(18px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes day-prev {
+  from { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes glow {
+  0% { opacity: 0.78; }
+  30% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+@keyframes breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@keyframes nib-think {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(0, -1.5px, 0) rotate(-4deg); }
+}
+@keyframes drop-think {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.72); opacity: 0.55; }
+}
+@keyframes draw-check {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes flash {
+  from { opacity: 0.85; }
+  to { opacity: 0; }
+}
+@keyframes guide-swing {
+  0%, 12% { transform: rotate(0deg); }
+  48%, 72% { transform: rotate(42deg); }
+  92%, 100% { transform: rotate(0deg); opacity: 1; }
+}
+@keyframes surface-sway {
+  0% { transform: translate3d(-18px, 2px, 0); }
+  100% { transform: none; }
+}
+@keyframes ripple {
+  from { opacity: 0.9; transform: scale(0.4); }
+  to { opacity: 0; transform: scale(1.6); }
+}
+@keyframes vessel-fill {
+  from { transform: translate3d(0, 14px, 0); }
+  to { transform: none; }
+}
+
+/* First open of the journal: content settles in once, top to bottom. */
+.journal-home[data-motion=initial] .home-header,
+.journal-home[data-motion=initial] .home-ledger,
+.journal-home[data-motion=initial] .home-records { animation: rise-in var(--d-smooth) var(--spring-smooth) both; }
+.journal-home[data-motion=initial] .home-ledger { animation-delay: 50ms; }
+.journal-home[data-motion=initial] .home-records { animation-delay: 100ms; }
+
+/* Changing day: crisp horizontal turn on the nav spring. */
+.day-view[data-dir=next] > section { animation: day-next var(--d-nav) var(--spring-nav) both; }
+.day-view[data-dir=prev] > section { animation: day-prev var(--d-nav) var(--spring-nav) both; }
+.day-view[data-dir] > .home-records { animation-delay: 24ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-receded] { transform: none; filter: none; opacity: 1; }
+}

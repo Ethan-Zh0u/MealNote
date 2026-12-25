@@ -29,6 +29,11 @@ export function canSaveDrink(item) {
   return validEntry(full) && readyRecipe(full);
 }
 
+export function canSaveMealPreset(items) {
+  return Array.isArray(items) && items.length > 0 && items.length <= 8 &&
+    items.every(item => item && item.kind !== 'water' && hasIntake(item));
+}
+
 export function wholeValues(item) {
   if (!(item.served > 0)) return servingNutrition(item);
   const { fluid, ...values } = intake(item, item.served);

@@ -19,12 +19,12 @@ globalThis.cancelAnimationFrame = clearTimeout;
 localStorage.setItem('fittwin-journal-lang','zh');
 const { createRoot } = await import('react-dom/client');
 const code = buildSync({
-  stdin: { contents: "export { Journal } from './src/Journal.jsx'; export { Conversation } from './src/Conversation.jsx'; export { Supplement } from './src/JournalTools.jsx'; export { RecordEditor } from './src/RecordEditor.jsx'; export { ItemInputs } from './src/ItemInputs.jsx'; export { LabelEditor } from './src/NutritionInput.jsx'; export { PendingDrink } from './src/JournalTools.jsx'; export { WaterLog } from './src/WaterLog.jsx'; export { LanguageProvider } from './src/i18n.js';", resolveDir: process.cwd() },
+  stdin: { contents: "export { Login } from './src/Login.jsx'; export { Journal } from './src/Journal.jsx'; export { Conversation } from './src/Conversation.jsx'; export { EntryDetails } from './src/EntryDetails.jsx'; export { Supplement } from './src/JournalTools.jsx'; export { RecordEditor } from './src/RecordEditor.jsx'; export { ItemInputs } from './src/ItemInputs.jsx'; export { LabelEditor } from './src/NutritionInput.jsx'; export { PendingDrink } from './src/JournalTools.jsx'; export { WaterLog } from './src/WaterLog.jsx'; export { LanguageProvider } from './src/i18n.js';", resolveDir: process.cwd() },
   bundle: true, platform:'node', packages:'external', write:false, loader:{'.png':'empty'},
 }).outputFiles[0].text;
 const mod = {exports:{}};
 Function('require','module','exports', code)(createRequire(import.meta.url),mod,mod.exports);
-const { Journal, Conversation, LanguageProvider, Supplement, RecordEditor, LabelEditor, ItemInputs, PendingDrink, WaterLog } = mod.exports;
+const { Login, Journal, Conversation, EntryDetails, LanguageProvider, Supplement, RecordEditor, LabelEditor, ItemInputs, PendingDrink, WaterLog } = mod.exports;
 const day = '2026-12-12';
 const host = document.querySelector('main');
 export function visibleText(element) {
@@ -39,7 +39,7 @@ async function mount(t, type, props) {
   if (type === Journal) await until(()=>host.querySelector('.journal[aria-busy=false]'), 'Local journal did not load');
   await act(async()=>{ await wait(15); });
 }
-const button = text => [...host.querySelectorAll('button')].find(b=>!b.closest('[hidden]') &&
+const button = text => [...host.querySelectorAll('button')].find(b=>!b.closest('[hidden],[inert]') &&
   (b.textContent.trim() === text || b.getAttribute('aria-label') === text ||
     b.querySelector('.meal-row-action')?.textContent.trim() === text));
 async function click(text) {
@@ -83,5 +83,5 @@ async function until(condition, message='UI did not settle') {
   assert.ok(condition(), message);
 }
 
-export { React, act, window, createRoot, Journal, Conversation, LanguageProvider, Supplement,
+export { React, act, window, createRoot, Login, Journal, Conversation, EntryDetails, LanguageProvider, Supplement,
   RecordEditor, LabelEditor, ItemInputs, PendingDrink, WaterLog, mount, host, day, button, click, type, say, conversation, until };

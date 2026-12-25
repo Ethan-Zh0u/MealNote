@@ -1,5 +1,5 @@
-const scalarFields = ['weight', 'waterGoal', 'customWater'];
-const lists = ['tags', 'skills'];
+const scalarFields = ['weight', 'waterGoal', 'customWater', 'kcalGoal', 'proteinGoal'];
+const lists = ['tags', 'meals', 'skills'];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const time = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
 const entries = (profile, list) => Array.isArray(profile?.[list]) ? profile[list] : [];
@@ -8,19 +8,39 @@ const byId = (profile, list) => new Map(entries(profile, list).filter(item => it
 // Older exports identified a drink only by name and cup size. Assign the
 // same short ID on both devices before comparing, renaming or deleting it.
 export function withShortcutIds(profile) {
-  if (!entries(profile,'tags').some(tag => tag && !tag.id)) return profile;
-  const used = new Set(byId(profile,'tags').keys());
-  const tags = profile.tags.map(tag => {
-    if (!tag || tag.id) return tag;
-    let key = 2166136261;
-    for (const ch of JSON.stringify([tag.name,tag.served])) key = Math.imul(key ^ ch.codePointAt(0), 16777619);
-    const base = 'legacy-drink-' + (key >>> 0).toString(36);
-    let id = base;
-    for (let index = 2; used.has(id); index++) id = base + '-' + index;
-    used.add(id);
-    return { ...tag, id };
-  });
-  return { ...profile, tags };
+  const needsTags = entries(profile, 'tags').some(tag => tag && !tag.id);
+  const needsMeals = entries(profile, 'meals').some(meal => meal && !meal.id);
+  if (!needsTags && !needsMeals) return profile;
+  let next = profile;
+  if (needsTags) {
+    const used = new Set(byId(next, 'tags').keys());
+    const tags = next.tags.map(tag => {
+      if (!tag || tag.id) return tag;
+      let key = 2166136261;
+      for (const ch of JSON.stringify([tag.name, tag.served])) key = Math.imul(key ^ ch.codePointAt(0), 16777619);
+      const base = 'legacy-drink-' + (key >>> 0).toString(36);
+      let id = base;
+      for (let index = 2; used.has(id); index++) id = base + '-' + index;
+      used.add(id);
+      return { ...tag, id };
+    });
+    next = { ...next, tags };
+  }
+  if (needsMeals) {
+    const used = new Set(byId(next, 'meals').keys());
+    const meals = next.meals.map(meal => {
+      if (!meal || meal.id) return meal;
+      let key = 2166136261;
+      for (const ch of JSON.stringify([meal.name, meal.items?.length ?? 0])) key = Math.imul(key ^ ch.codePointAt(0), 16777619);
+      const base = 'legacy-meal-' + (key >>> 0).toString(36);
+      let id = base;
+      for (let index = 2; used.has(id); index++) id = base + '-' + index;
+      used.add(id);
+      return { ...meal, id };
+    });
+    next = { ...next, meals };
+  }
+  return next;
 }
 
 // Retain the edit time of untouched fields. A timestamp with no corresponding
@@ -84,11 +104,41 @@ export function closePrompt(turns, sourceTurn) {
   return !sourceTurn ? turns : turns.map(turn=>turn.id === sourceTurn
     ? { ...turn, completed:true, quickReplies:[] } : turn);
 }
+
+// A device with a fast clock can put an already visible reply *after* the
+// reset. Keep only its ID and date, never the text, so an unseen reply in
+// that same interval still arrives. Older exports may only have a date.
+const resetKey = turn => turn.id == null ? 'date/' + turn.date : 'id/' + turn.id;
+function resetExceptions(clearedAt, ...groups) {
+  const seen = new Map();
+  for (const group of groups) {
+    if (!Array.isArray(group)) continue;
+    for (const turn of group) {
+      if (time(turn?.date) <= clearedAt) continue;
+      const key = resetKey(turn);
+      if (seen.get(key)?.date >= turn.date) continue;
+      seen.set(key, { id: turn.id ?? null, date: turn.date });
+    }
+  }
+  return seen;
+}
+
+export function resetChat(chat, now = Date.now()) {
+  const clearedAt = Math.max(now, time(chat.clearedAt));
+  const seen = resetExceptions(clearedAt, chat.clearedAhead, chat.turns);
+  return { turns: [], task: null, clearedAt, ...(seen.size && { clearedAhead: [...seen.values()] }) };
+}
+
 export function mergeChat(older, newer) {
-  if (!Array.isArray(older?.turns) || !Array.isArray(newer?.turns) || !newer.turns.length) return newer;
+  if (!Array.isArray(older?.turns) || !Array.isArray(newer?.turns)) return newer;
+  // A daily chat also reads earlier per-view history. Preserve its reset
+  // across subsequent replies and late syncs, without dropping newer turns.
+  const clearedAt = Math.max(time(older.clearedAt), time(newer.clearedAt));
+  if (!clearedAt && !newer.turns.length) return newer;
+  const seen = clearedAt && resetExceptions(clearedAt, newer.clearedAhead, older.clearedAhead);
   const turns = new Map();
   for (const turn of [...older.turns, ...newer.turns]) {
-    if (!turn || typeof turn !== 'object') continue;
+    if (!turn || typeof turn !== 'object' || (clearedAt && (time(turn.date) <= clearedAt || seen.has(resetKey(turn))))) continue;
     const id = turnId(turn);
     // A later reply on a second device can still contain the old fallback
     // buttons after the original device has saved that drink.
@@ -100,7 +150,10 @@ export function mergeChat(older, newer) {
     (a.date ?? 0) - (b.date ?? 0) || turnId(a).localeCompare(turnId(b))).slice(-24);
   const source = newer.task?.sourceTurn;
   const closed = source && !recent.some(turn=>turn.id===source && !turn.completed);
-  return { ...newer, turns:recent, ...(closed && {task:null}) };
+  const result = { ...newer, turns:recent, ...(clearedAt && { clearedAt }), ...(closed && {task:null}) };
+  if (seen?.size) result.clearedAhead = [...seen.values()];
+  else delete result.clearedAhead;
+  return result;
 }
 
 // When timestamps tie, the stored version wins a conflict on the same field.

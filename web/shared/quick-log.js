@@ -186,6 +186,16 @@ function oneIntake(raw, { settings, dated, task, lang, view, localOnly, waterDay
       : { kind:'fraction', value })).map(sized).filter(item=>item && hasIntake(item));
     if (tags.length) return resolveMatches(matches, dated.day);
   }
+  if (['serving', 'item', 'cup'].includes(unit) && product) {
+    const savedMeals = (settings.meals ?? []).filter(meal => meal?.name && meal?.items?.length && productKey(meal.name) === productKey(product));
+    if (savedMeals.length === 1) {
+      const scaled = savedMeals[0].items.map(entry => {
+        const copy = { ...entry, id: crypto.randomUUID() };
+        return value === 1 ? copy : applyPortion(copy, { kind: 'fraction', value });
+      });
+      if (scaled.every(i => i && hasIntake(i))) return { type: 'log', items: scaled, day: dated.day };
+    }
+  }
   const item = sized(measuredItem(parsed, lang));
   if (item) return { type:'log', items:[item], day:dated.day };
   if (!['g','scoop','packet','serving'].includes(unit)) return null;

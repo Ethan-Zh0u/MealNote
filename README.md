@@ -28,7 +28,7 @@
 
 ## Try it on your phone
 
-[Open FitTwin Food Journal](https://fittwin-journal.fittwin-mealnote.workers.dev) in Safari on iPhone or Chrome or Edge on Android. Create an account with a username and password. The app opens in English. Tap **中文** at the top to switch languages.
+[Open FitTwin Food Journal](https://fittwin-journal.fittwin-mealnote.workers.dev) in Safari on iPhone or Chrome or Edge on Android. Create an account with a username and password. The app opens in English. Tap **中文** on the sign-in screen or open **Settings → Language** after signing in.
 
 The demo runs on the author's personal instance. Entries and settings sync to your account. Use sample meals to try it out, or [run your own copy](#run-locally). If your network blocks `workers.dev`, open the link in a standalone browser on a network that allows it.
 
@@ -45,7 +45,7 @@ On the home screen, type in **What did you have?** and tap **Send**. Try this co
 
 You can also tap **Save to journal**. While the preview is open, `Don't save yet` keeps it available to edit. `Cancel` discards it. Asking `What if I had another glass?` leaves the journal unchanged.
 
-To add something to a past date, select the date first. Check **Logging to** above the input, then use Ask AI or a logging button. Tap **Today** to return.
+To add something to a past date, select the date first. Check **Logging to** under the week strip, then use Ask AI or a logging button. Tap **Today** to return.
 
 ### Install as a phone app
 
@@ -82,12 +82,12 @@ After signing in online, you can review saved entries and edit them offline on t
 
 | I want to… | Where to start |
 | --- | --- |
-| Repeat a meal | Open **Usuals & recent meals**, choose an entry and check the portions. Use a multiplier such as **0.5×** for half of every item, then tap **Log this intake**. |
+| Repeat a meal | Open **Usuals & recent**, choose an entry and check the portions. Use a multiplier such as **0.5×** for half of every item, then tap **Log this intake**. |
 | See today's totals | The home screen shows calories, protein and fluids. Tap **Nutrition** for the full breakdown. Unknown values stay separate from measured zeroes. |
-| Finish a drink later | When logging one drink for today, choose **Confirm amount later**. Open **Pending drinks** and enter what you drank. The drink counts towards totals after confirmation. |
-| Add water | Choose a quick amount under **Water**, enter a custom amount or use a photo to estimate the container size. Check how much you drank before saving a photo estimate. |
-| Record a supplement | Open **Supps**. Pick a saved recipe or enter the label values and the amount you took. Saving a recipe alone leaves daily totals unchanged. |
-| Plan the next meal | Use **Next meal ideas** or ask a question about the selected day. You can return to earlier conversations through **Chat history**. |
+| Finish a drink later | Open **More → Drinks**. When logging one drink for today, choose **Confirm amount later** or **Remind me in 20 min** if reminders are enabled. Open **Pending drinks** and enter what you drank. The drink counts towards totals after confirmation. |
+| Add water | Tap **+250 mL** on the home screen or open **More → Water** to choose a container, enter a custom amount or check a photo. Check how much you drank before saving a photo estimate. |
+| Record a supplement | Open **More → Supplements**. Pick a saved recipe or enter the label values and the amount you took. Saving a recipe alone leaves daily totals unchanged. |
+| Plan the next meal | Tap the pen in the home input to open **Ask AI** for the selected day. Reopen it to read earlier messages for that day. |
 
 ## Run locally
 
@@ -135,7 +135,7 @@ flowchart TD
 
 1. Tap **Photo**. Choose **Single** or **Two angles**. Crop or rotate the photos if needed.
 2. Tap **Identify food**. Check the selected items and tap a row to adjust its portion. If you use **Ask AI** to change a portion, tap **Apply to preview** to return to the estimate.
-3. Tap **Save to journal**. For an existing photo or order screenshot, use **Food → Photo or order** and choose **Meal photo** or **Order / receipt**.
+3. Tap **Save to journal**. For an existing photo or order screenshot, use **More → Photo or order** and choose **Meal photo** or **Order / receipt**.
 
 ### 2. Correct a saved meal
 
@@ -163,9 +163,9 @@ Open **Item nutrition & sources** in a saved meal with several items to review t
 
 ### 4. Save a shortcut for a regular drink
 
-In Ask AI, send `Save a large iced Americano as a shortcut`. Check the cup size and nutrition, then tap **Save shortcut**. This adds the drink to **Drinks → My drinks** without logging it.
+In Ask AI, send `Save a large iced Americano as a shortcut`. Check the cup size and nutrition, then tap **Save drink usual**. The drink appears in **More → Drinks → My drinks** and **More → My usuals → Drinks**. Daily totals stay unchanged.
 
-Tapping a shortcut in **My drinks** logs one full cup immediately. If you only drank half, open the entry and tell Ask AI `I only drank half.` Check the revised amount before confirming.
+Tapping a shortcut in **My drinks** logs one full cup immediately. Tap **Undo** to remove that cup. If you only drank half, open the entry and tell Ask AI `I only drank half.` Check the revised amount before confirming.
 
 For a closer look at a meal, open **History and meal tools** in the entry. Manage built-in and imported skills in **Settings → Skill library**.
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Camera, ChevronRight, Coffee, Droplet, Plus, ScanLine } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { localizeSkill, useI18n } from './i18n.js';
+import { LogIcon } from './LogIcon.jsx';
 import { applyPortion, supplementItem, supplementNames } from '../shared/journal-context.js';
 import { AmountOnlyLog, SupplementRecipe } from './SupplementRecipe.jsx';
 import { useLogReceipt } from './useLogReceipt.jsx';
@@ -16,10 +17,10 @@ import { Amount, AskEntry, Disclosure, Meta, number, Top, time } from './ui.jsx'
 
 export const builtInSkills = [audit, recipe].map(parseSkill);
 
-function ShortcutSummary({ tag, add }) {
+function ShortcutSummary({ tag }) {
   const { tr } = useI18n();
   const { kcal, caffeine } = intake(tag);
-  const details = [tag.served > 0 ? (add ? '+' : '') + number(tag.served) + ' mL'
+  const details = [tag.served > 0 ? '+' + number(tag.served) + ' mL'
     : add ? tr('+1 drink', '+1 杯') : tr('Cup size needed', '待填容量')];
   if (kcal != null) details.push(tr(`${number(kcal)} kcal`, `${number(kcal)} 千卡`));
   if (caffeine != null) details.push(tr(`${number(caffeine)} mg caffeine`, `咖啡因 ${number(caffeine)} mg`));
@@ -27,22 +28,6 @@ function ShortcutSummary({ tag, add }) {
     <strong className="shortcut-name">{tag.name}</strong>
     <small className="shortcut-meta">{details.join(' · ')}</small>
   </span>;
-}
-
-export function DrinkLibrary({ tags, edit, add, back }) {
-  const { tr } = useI18n();
-  const [status, setStatus] = useState('');
-  return <section className="screen shortcuts">
-    <Top title={tr('My drinks', '常用饮品')} back={back}
-      action={<button type="button" className="text" onClick={() => add(setStatus)}><Plus size={15} />{tr('New', '新建')}</button>} />
-    {status && <p className="feedback" role="status">{status}</p>}
-    {!tags.length && <Meta>{tr('Add a drink to log it in one tap.', '新建常用饮品后，点一下就能记录。')}</Meta>}
-    <div className="settings-list">
-      {tags.map(tag => <button className="setting" type="button" key={tag.id} onClick={() => edit(tag, setStatus)}>
-        <ShortcutSummary tag={tag} /><ChevronRight size={17} />
-      </button>)}
-    </div>
-  </section>;
 }
 
 export function DrinkShortcuts({ tags, log, onManage, onAdd, records, undo }) {
@@ -72,7 +57,7 @@ export function DrinkShortcuts({ tags, log, onManage, onAdd, records, undo }) {
     </div>
     {tags?.length > 0 && <div className="shortcut-list">{(all ? tags : tags.slice(0, 3)).map(tag =>
       <button key={tag.id} className="vessel-button shortcut-card" title={tag.name} disabled={busy} onClick={() => choose(tag)}>
-        <Coffee size={18} /><ShortcutSummary tag={tag} add /><Plus size={16} />
+        <LogIcon icon="drinks" size={19} /><ShortcutSummary tag={tag} /><Plus size={16} />
       </button>)}
     </div>}
     {receipt}
@@ -82,17 +67,12 @@ export function DrinkShortcuts({ tags, log, onManage, onAdd, records, undo }) {
   </section>;
 }
 
-export function DrinkSources({ open, ask, water, localOnly }) {
+export function DrinkSources({ open }) {
   const { tr } = useI18n();
-  return <>
-    <AskEntry onClick={ask}>{localOnly ? tr('Log a drink or check caffeine.', '记饮品或查咖啡因。')
-      : tr('Log a drink, save a shortcut or check caffeine.', '说说喝了什么，建标签或查咖啡因。')}</AskEntry>
-    <div className="entry-methods">
-      <button onClick={() => open('capture', 'drink')}><Camera />{tr('Take photo', '拍饮品')}</button>
-      <button onClick={() => open('label', 'drink')}><ScanLine />{tr('Scan label', '拍杯贴或标签')}</button>
-      <button onClick={water}><Droplet />{tr('Water', '记白水')}</button>
-    </div>
-  </>;
+  return <div className="entry-methods">
+    <button type="button" onClick={() => open('capture', 'drink')}><LogIcon icon="capture" size={20} />{tr('Take photo', '拍饮品')}</button>
+    <button type="button" onClick={() => open('label', 'drink')}><LogIcon icon="label" size={20} />{tr('Scan label', '拍杯贴或标签')}</button>
+  </div>;
 }
 
 export function SupplementShelf({ day, settings, open, back, ask, localOnly }) {
@@ -103,9 +83,9 @@ export function SupplementShelf({ day, settings, open, back, ask, localOnly }) {
     <Top title={tr('Supplements', '记补剂')} day={day} back={back} />
     <AskEntry onClick={ask}>{localOnly ? tr('Use a saved recipe or check your totals.', '用常用配方记录，或查当天营养。')
       : tr('Save a recipe by brand and flavor.', '说出品牌和口味，建常用配方。')}</AskEntry>
-    {saved.length > 0 && <div className="recipe-shelf">
+    {saved.length > 0 && <section className="stack">
       <h2>{tr('My recipes', '我的配方')}</h2>
-      {saved.map(({ kind, recipe }) => {
+      <div className="recipe-shelf">{saved.map(({ kind, recipe }) => {
         const item = supplementItem(kind, 1, lang, recipe);
         const values = intake(item);
         const category = supplementNames[kind][lang][0];
@@ -117,13 +97,16 @@ export function SupplementShelf({ day, settings, open, back, ask, localOnly }) {
           <span><strong>{item.name}</strong><small>{details.join(' · ')}</small></span>
           {(recipe.draft || !readyRecipe(item)) && <em>{tr('Draft', '草稿')}</em>}<ChevronRight size={17} />
         </button>;
-      })}
-    </div>}
+      })}</div>
+    </section>}
     <section className="stack">
       <h2>{saved.length ? tr('New supplement', '添加新补剂') : tr('Choose a supplement', '选择补剂')}</h2>
       <div className="supplement-types">
-        {supplementKinds.map(kind => <button key={kind} onClick={() => open(kind)}>
-          {supplementNames[kind][lang][0]}<ChevronRight size={17} /></button>)}
+        {supplementKinds.map(kind => <button key={kind} data-kind={kind} onClick={() => open(kind)}>
+          <span className="supp-medallion"><LogIcon icon="supplements" size={18} /></span>
+          <span>{supplementNames[kind][lang][0]}</span>
+          <ChevronRight size={16} />
+        </button>)}
       </div>
     </section>
   </section>;
@@ -154,8 +137,11 @@ export function PendingDrink({ record, close, confirm, postpone, cancel, remove,
     finally { setBusy(false); }
   }
   return <section className="screen">
-    <Top title={tr('Confirm drink', '确认饮用量')} back={close} backDisabled={busy} />
-    <header className="detail-head"><h2>{record.name}</h2><Meta>{record.day} · {time(record)}</Meta></header>
+    <Top title={tr('Confirm drink', '确认饮用量')} backDisabled={busy} back={() => {
+      const changed = preset != null || consumed !== '' || String(whole) !== String(drink.served ?? '');
+      if (!changed || window.confirm(tr('Discard unsaved changes?', '放弃未保存的修改？'))) close();
+    }} />
+    <header className="detail-head"><h2 className="detail-name">{record.name}</h2><Meta>{record.day} · {time(record)}</Meta></header>
     <div className="sheet stack">
       {!(drink.served > 0) && size}
       <Amount name="drank" label={tr('Amount consumed (mL)', '实际喝了 (mL)')} value={preset == null ? consumed : actual}
@@ -173,12 +159,12 @@ export function PendingDrink({ record, close, confirm, postpone, cancel, remove,
         ...record, revision:crypto.randomUUID(), pending:false, remindAt:null, items:[next],
       }))}>{tr('Save drink', '保存饮用量')}</button>
     </div>
-    <AskEntry onClick={ask} disabled={busy}>{tr('Say “I drank half” or save a shortcut.', '说「我喝了半杯」，或存为常用饮品。')}</AskEntry>
+    {ask && <AskEntry onClick={ask} disabled={busy}>{tr('Try “I drank half a cup.”', '可以说「我喝了半杯」。')}</AskEntry>}
     {record.remindAt > Date.now() && <Meta>{tr(`Reminder at ${time(record.remindAt)}`, `提醒时间 ${time(record.remindAt)}`)}</Meta>}
     <div className="stack">
       {reminders && <button className="secondary" disabled={busy} onClick={() => work(postpone)}>{tr('Remind me in 20 min', '20 分钟后提醒')}</button>}
       {record.remindAt && <button className="text" disabled={busy} onClick={() => work(cancel)}>{tr('Cancel reminder', '关闭这条提醒')}</button>}
-      <button className="text" disabled={busy} onClick={() => work(remove)}>{tr('Delete pending drink', '删除待确认饮品')}</button>
+      <button className="text danger-action" disabled={busy} onClick={() => work(remove)}>{tr('Delete pending drink', '删除待确认饮品')}</button>
     </div>
   </section>;
 }
@@ -224,18 +210,20 @@ export function Supplement({ day, config, ask, kind, recipes, preferredId, back,
     {!beforeEdit && !usingSaved && config.questions && <AskEntry onClick={ask} disabled={busy}>
       {tr('Give me the brand and flavor to look up.', '说出品牌和口味，我来查配方。')}
     </AskEntry>}
-    <SupplementRecipe key={item.id + (beforeEdit ? '-edit' : '')} item={beforeEdit ? recipeItem : item} disabled={busy}
-      change={next => { setStatus(''); setItem(beforeEdit ? { ...next, consumed: item.consumed } : next); }} ai={config.ai} log={!beforeEdit}
-      onEdit={usingSaved ? () => { setBeforeEdit(item); setStatus(''); } : undefined} />
-    {status && <p role="status">{status}</p>}
-    {filled && !usingSaved && <button className={beforeEdit ? 'primary' : ready ? 'secondary' : 'text recipe-draft'}
-      disabled={busy || !validPreviewItem(recipeItem) || (beforeEdit && !ready)} onClick={() => run(saveRecipe)}>
-      {beforeEdit ? tr('Save changes', '保存修改') : ready ? tr('Save recipe only', '只保存常用配方') : tr('Save recipe draft', '存为配方草稿')}
-    </button>}
-    {!beforeEdit && (ready ? <button className="primary" disabled={busy || !valid} onClick={() => run(() => save(item))}>
-      {tr('Log this intake', '记录本次摄入')}
-    </button> : <AmountOnlyLog disabled={busy || !valid} onLog={() => run(() => save(item))} />)}
-    {item.recipeId && !usingSaved && <button className="text" disabled={busy} onClick={() => run(async () => {
+    <div className="sheet stack">
+      <SupplementRecipe key={item.id + (beforeEdit ? '-edit' : '')} item={beforeEdit ? recipeItem : item} disabled={busy}
+        change={next => { setStatus(''); setItem(beforeEdit ? { ...next, consumed: item.consumed } : next); }} ai={config.ai} log={!beforeEdit}
+        onEdit={usingSaved ? () => { setBeforeEdit(item); setStatus(''); } : undefined} />
+      {status && <p role="status" className="feedback">{status}</p>}
+      {filled && !usingSaved && <button className={beforeEdit ? 'primary' : ready ? 'secondary' : 'text recipe-draft'}
+        disabled={busy || !validPreviewItem(recipeItem) || (beforeEdit && !ready)} onClick={() => run(saveRecipe)}>
+        {beforeEdit ? tr('Save changes', '保存修改') : ready ? tr('Save recipe only', '只保存常用配方') : tr('Save recipe draft', '存为配方草稿')}
+      </button>}
+      {!beforeEdit && (ready ? <button className="primary" disabled={busy || !valid} onClick={() => run(() => save(item))}>
+        {tr('Log this intake', '记录本次摄入')}
+      </button> : <AmountOnlyLog disabled={busy || !valid} onLog={() => run(() => save(item))} />)}
+    </div>
+    {item.recipeId && !usingSaved && <button className="text danger-action" disabled={busy} onClick={() => run(async () => {
       if (!window.confirm(tr('Remove this recipe? Existing entries stay unchanged.', '删除此配方？已有日记会保留。'))) return;
       await remember({ id: item.recipeId, deleted: true }, original); back();
     })}>{tr('Remove recipe', '删除配方')}</button>}

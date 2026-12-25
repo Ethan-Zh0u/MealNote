@@ -1,0 +1,64 @@
+/* Shared surfaces for every other screen: dotted journal paper, frosted bars,
+   glass sheets and softer cards. */
+body {
+  background:
+    radial-gradient(rgba(120, 84, 52, 0.11) 1px, transparent 1.3px) 0 0 / 22px 22px,
+    radial-gradient(110% 45% at 0% 0%, rgba(255, 184, 120, 0.2), transparent 70%) no-repeat,
+    var(--canvas);
+}
+.journal > .journal-home,
+.journal > [data-journal-page],
+.motion-layer .motion-page {
+  background:
+    radial-gradient(rgba(120, 84, 52, 0.11) 1px, transparent 1.3px) 0 0 / 22px 22px,
+    radial-gradient(110% 420px at 0% 0%, rgba(255, 184, 120, 0.22), transparent 70%) no-repeat,
+    var(--canvas);
+}
+.screen-bar {
+  background: rgba(247, 241, 232, 0.7);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.primary {
+  border-radius: var(--r-pill);
+  background: linear-gradient(165deg, #c8552a, #a03c19);
+}
+.primary.danger { background: var(--danger); }
+.secondary, .file.secondary { border-radius: var(--r-pill); }
+.primary.ai-send { background: var(--ai-gradient); border-radius: 50%; box-shadow: none; }
+.primary.ai-send:disabled { background: var(--fill-strong); box-shadow: none; }
+.ask-field[data-waiting=true] .primary.ai-send { background: var(--ink); }
+
+.brand-settings {
+  border-color: var(--glass-edge);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.review-sheet {
+  border-top-color: var(--glass-edge);
+  border-radius: 34px 34px 0 0;
+  background: rgba(249, 244, 236, 0.88);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.review-sheet::backdrop, .motion-backdrop {
+  background: rgba(44, 28, 18, 0.22);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+@media (min-width: 720px) { .review-sheet { border-radius: 34px; } }
+@media (prefers-reduced-transparency: reduce) {
+  .review-sheet::backdrop, .motion-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .screen-bar, .review-sheet, .chat-status-bar, .prompts button, .dock-more { background-color: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Nutrition page bars grow in and share the home card's warmth. */
+.nutrient-track i { background: linear-gradient(90deg, #e6a06a, #c95a30); }
+.nutrient-track[data-tone=over] i { background: var(--caution); }
+.nutrient-track[data-tone=met] i { background: var(--positive); }
+
+/* Backfill notice stays on one line, as a slim slip under the week. */
+.backfill-bar { flex-wrap: nowrap; }
+.backfill-bar > span { flex: 1; min-width: 0; }
+.backfill-bar .text { flex: none; white-space: nowrap; }

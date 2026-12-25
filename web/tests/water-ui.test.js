@@ -8,7 +8,7 @@ import { waterItem } from '../shared/journal-context.js';
 const active = selector => [...host.querySelectorAll(selector)].find(el=>!el.closest('[hidden]'));
 async function openLog(t, account = crypto.randomUUID()) {
   await mount(t, Journal, { account, offline:true });
-  await click('记饮水');
+  await click('更多'); await click('记饮水');
   return account;
 }
 async function tap(selector) {
@@ -28,7 +28,7 @@ test('editing a water clock removes the old period and keeps the measured bottle
     created:new Date(day+'T18:30:00').getTime(),name:'白水',kind:'water',items:[item]});
   await mount(t,Journal,{account,offline:true});
   await type(host.querySelector('input[type=date]'),day);
-  await click('记饮水');await tap('.fluid-log button');
+  await click('更多'); await click('记饮水');await tap('.fluid-log button');
   await type(active('input[type=time]'),'08:15');
   await click('保存');
   const [saved]=await recordsFor(account);
@@ -49,7 +49,7 @@ test('each cup adds once, updates the water total, then undo removes the exact e
     items:[waterItem(350, 'zh')]});
   await mount(t, Journal, { account, offline:true });
   await type(host.querySelector('input[type=date]'), day);
-  await click('记饮水');
+  await click('更多'); await click('记饮水');
   assert.match(active('.water-overview').textContent, new RegExp(day));
   for (const ml of [250,500,550,1500]) {
     await tap('[data-volume="' + ml + '"]');
@@ -102,7 +102,7 @@ test('a saved water goal and custom size survive back, quick add, edit and indep
   assert.equal((await getLocal(account,'settings')).customWater,375);
   assert.match(active('.water-overview').textContent,/38%/);
   await click('返回');
-  await click('记饮水');
+  await click('更多'); await click('记饮水');
   await tap('.vessel-custom');
   assert.equal(summarize(await recordsFor(account)).fluid.value,750);
   await tap('.water-undo');
@@ -167,7 +167,7 @@ test('backfilling 250 mL at an earlier clock time must not delete an older 350 m
     name:'白水',kind:'water',items:[waterItem(350,'zh')]});
   await mount(t, Journal, {account,offline:true});
   await type(host.querySelector('input[type=date]'),day);
-  await click('记饮水');
+  await click('更多'); await click('记饮水');
   await tap('.water-vessels button');
   await click('撤销');
   const left = await recordsFor(account);

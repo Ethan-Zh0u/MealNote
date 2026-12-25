@@ -76,10 +76,10 @@ function MealLine({ item, before, preset, recipe, change, remove, disabled, ai, 
 export function MealProposal({ preview, change, disabled, ai, pending, current }) {
   const { tr, lang } = useI18n();
   const { items, type } = preview;
-  const preset = type === 'preset';
-  const incomplete = item => preset ? !canSaveDrink(item)
+  const drinkPreset = type === 'preset' && items.length === 1 && items[0].kind === 'drink';
+  const incomplete = item => drinkPreset ? !canSaveDrink(item)
     : !(type === 'update' && !preview.manual && (pending || item.consumed === 0)) && !hasIntake(item);
-  const recipe = item => ['log','append'].includes(type) && item.kind === 'supplement' && Object.hasOwn(supplementTypes, item.sportsKind);
+  const recipe = item => ['log', 'append'].includes(type) && item.kind === 'supplement' && Object.hasOwn(supplementTypes, item.sportsKind);
   const needsLabel = item => recipe(item) && missingNutrients(item).length > 0;
   const missing = items.find(incomplete) ?? items.find(needsLabel);
   const [selected, setSelected] = useState(missing?.id ?? (preview.manual && items.length === 1 ? items[0].id : undefined));
@@ -92,16 +92,16 @@ export function MealProposal({ preview, change, disabled, ai, pending, current }
   const common = badges.every(badge => badge === badges[0]) && badges[0];
   return <div className="meal-lines">
     <div className="meal-list-note">
-      {common && <small>{common}</small>}
+      <small>{common || tr('Items', '核对明细')}</small>
       <small>{active ? tr('Tap again to collapse', '再点一次收起') : tr('Tap an item to edit', '点选可修改')}</small>
     </div>
-    {items.map((item,index) => <MealLine key={item.id} item={item} preset={preset} ai={ai} solo={items.length === 1}
+    {items.map((item, index) => <MealLine key={item.id} item={item} preset={drinkPreset} ai={ai} solo={items.length === 1}
       editing={active === item.id} toggle={() => setSelected(active === item.id ? null : item.id)}
-      recipe={recipe(item)} badge={!common && badges[index]} issue={incomplete(item) ? entryIssue(item,tr,preset)
+      recipe={recipe(item)} badge={!common && badges[index]} issue={incomplete(item) ? entryIssue(item, tr, drinkPreset)
         : needsLabel(item) && tr('Check nutrition', '待核对营养值')}
       before={type === 'update' && !preview.beforeItems?.includes(item)
         ? preview.beforeItems?.find(i => i.id === item.id) ?? preview.before : null} disabled={disabled}
-      remove={items.length > 1 && ['log','append'].includes(type) && (() => change(items.filter(i => i.id !== item.id)))}
+      remove={items.length > 1 && ['log', 'append', 'preset'].includes(type) && (() => change(items.filter(i => i.id !== item.id)))}
       change={updated => change(items.map(original => original.id === item.id ? updated : original))} />)}
     {total && <div className="row proposal-total" aria-live="polite">
       <span>{wholeMeal ? tr('Meal total', '整餐合计') : tr('Total', '合计')}</span><strong>{total}</strong>

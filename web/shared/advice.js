@@ -1,12 +1,13 @@
 // Adult reference values used by the daily nutrition screen.
 export const references = { protein: 60, carbs: 250, fat: 60, sugar: 90, fiber: 25, sodium: 2000, caffeine: 400 };
 
-export function dailyAdvice(summary, weight, waterGoal, lang = 'en', { specificOnly = false } = {}) {
+export function dailyAdvice(summary, weight, waterGoal, lang = 'en', { specificOnly = false, proteinGoal: customProtein } = {}) {
   const zh = lang === 'zh';
   const value = key => summary[key].value;
   const present = key => summary[key].known > 0;
   const complete = key => present(key) && summary[key].known === summary[key].total;
-  const proteinGoal = weight > 0 ? Math.max(40, Math.round(weight / 5) * 5) : references.protein;
+  const proteinGoal = customProtein > 0 ? customProtein
+    : weight > 0 ? Math.max(40, Math.round(weight / 5) * 5) : references.protein;
   if (!['kcal', 'protein', 'carbs', 'fat', 'sugar', 'sodium', 'caffeine'].some(key => present(key) && value(key) > 0)) {
     if (specificOnly) return [];
     return [zh

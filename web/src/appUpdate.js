@@ -20,8 +20,7 @@ function installedVersion(active) {
   });
 }
 
-async function waitForActivation(registration) {
-  const candidate = registration.installing || registration.waiting || registration.active;
+async function workerVersion(candidate, installing = false) {
   if (!candidate) throw new Error('Missing worker');
   await new Promise((resolve, reject) => {
     function finish(ok) {
@@ -31,7 +30,7 @@ async function waitForActivation(registration) {
       else reject(new Error('Update unavailable'));
     }
     function inspect() {
-      if (candidate.state === 'activated') finish(true);
+      if (candidate.state === 'activated' || (installing && candidate.state === 'installed')) finish(true);
       if (candidate.state === 'redundant') finish(false);
     }
     const timer = setTimeout(() => finish(false), 30000);
@@ -48,14 +47,28 @@ export async function checkRelease(current, registration) {
   if (!/^[a-f0-9]{16}$/.test(version)) throw new Error('Invalid version');
   if (version === current) return null;
   const reg = await registration;
-  if (reg) {
-    await reg.update();
-    if (await waitForActivation(reg) !== version) throw new Error('Update not ready');
-  }
+  if (!reg) throw new Error('Missing worker');
+  await reg.update();
+  // Another window may already have activated this release.
+  const installed = await workerVersion(reg.installing || reg.waiting || reg.active, true);
+  if (installed !== version) throw new Error('Update not ready');
   return version;
 }
 
-export function canSwitch({ pages, askDrafts, localReady, syncState, offline }) {
-  return localReady && !offline && !pages.length && !Object.keys(askDrafts).length &&
-    syncState !== 'syncing';
+export async function activateRelease(version, registration, safe = () => true) {
+  const reg = await registration;
+  if (!reg) throw new Error('Missing worker');
+  const candidate = reg.waiting || reg.installing || reg.active;
+  if (await workerVersion(candidate, true) !== version) throw new Error('Update not ready');
+  if (!safe()) return false;
+  if (candidate.state === 'installed') {
+    candidate.postMessage('SKIP_WAITING');
+    if (await workerVersion(candidate) !== version) throw new Error('Update not ready');
+  }
+  return safe();
+}
+
+export function canSwitch({ pages, askDrafts, localReady, syncState, offline, moreOpen, pendingWrites, homeBusy }) {
+  return localReady && !offline && !moreOpen && !homeBusy && !pendingWrites && !pages.length && !Object.keys(askDrafts).length &&
+    ['idle', 'synced'].includes(syncState);
 }

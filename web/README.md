@@ -17,8 +17,14 @@ npm start              # http://localhost:8787
 Configure your Worker name, D1 binding and [deployment secrets](../README.md#deployment-and-public-sync) before deploying.
 
 ```sh
+npx wrangler d1 migrations apply fittwin-journal-db --remote
 npx wrangler deploy
 ```
+
+Worker database changes use numbered files in [worker/migrations](worker/migrations).
+Apply them before a deployment. The Node server keeps its SQLite and PostgreSQL
+tables idempotent at startup because those databases are local or independently
+configured from D1.
 
 ## Extending Ask AI
 

@@ -13,6 +13,8 @@ web/node_modules/
 
 # Database dumps and backups
 *.sql
+!web/worker/migrations/
+!web/worker/migrations/*.sql
 *.dump
 *.bak
 *.backup

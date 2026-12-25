@@ -103,11 +103,11 @@ async function buildMeal(op, { items, zh, lookupProducts, estimate, spend }) {
   const preset = opRoute === 'preset';
   const targetId = max(op.id, 30);
   const description = max(op.description, 600);
-  const id = preset && description && /^preset-\d+$/.test(targetId) ? '' : targetId;
-  const kind = preset ? 'drink' : op.kind;
-  const existing = items.some(item => item.id === id) || /^preset-\d+$/.test(id);
+  const id = preset && description && /^(?:preset|meal)-\d+$/.test(targetId) ? '' : targetId;
+  const kind = ['food', 'drink', 'both'].includes(op.kind) ? op.kind : preset ? 'drink' : op.kind;
+  const existing = items.some(item => item.id === id) || /^(?:preset|meal)-\d+$/.test(id);
   const portion = portionChange(op.portion);
-  const validKind = ['food', 'drink'].includes(kind) || (['log', 'append'].includes(opRoute) && kind === 'both' && !existing);
+  const validKind = ['food', 'drink'].includes(kind) || (['log', 'append', 'preset'].includes(opRoute) && kind === 'both' && !existing);
   if (validKind && (existing || description) && (opRoute !== 'replace' || (existing && description))) {
     const proposal = { action: { type: opRoute, id, kind, description, ...(portion ? { portion } : {}) } };
     const products = productNames(op.product);
@@ -129,11 +129,11 @@ async function buildMeal(op, { items, zh, lookupProducts, estimate, spend }) {
       await spend();
       proposal.estimate = await estimate({ kind, note: estimateNote, source: 'text', preset, spend, lang: zh ? 'zh' : 'en', allowDrinkFallback: true });
     }
-    if (['log', 'append'].includes(opRoute) && new Set(proposal.estimate?.items.map(item => item.kind)).size > 1) {
+    if (['log', 'append', 'preset'].includes(opRoute) && new Set(proposal.estimate?.items.map(item => item.kind)).size > 1) {
       proposal.action.kind = 'both';
     }
     // Offer capture or manual entry when there is no usable drink estimate.
-    if (proposal.estimate?.notFound && (preset || kind === 'drink')) {
+    if (proposal.estimate?.notFound && kind === 'drink') {
       const drinkName = proposal.estimate.items[0]?.name || description;
       // A replacement or addition belongs to the open meal. Offer its
       // normal review fields instead of starting a separate drink record.
