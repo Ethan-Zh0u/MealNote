@@ -40,7 +40,7 @@ function usePanelHistory(depth) {
     for (const key of ['journalBase', 'journalScreen', 'journalDepth', 'journalMore']) delete state[key];
     if (history.state && Object.keys(state).length !== Object.keys(history.state).length) history.replaceState(state, '');
 
-    const onPop = () => {
+    const onPop = event => {
       if (history.state?.journalBase !== id) return;
       if (history.state.journalScreen !== id) {
         const programmatic = returning.current;
@@ -51,7 +51,15 @@ function usePanelHistory(depth) {
             page.querySelector('[data-camera-back]') ?? page.querySelector('[data-page-back]');
           // Use the same close action as the visible button. It may stay on
           // the page, e.g. while saving or after refusing to discard an edit.
-          flushSync(() => dismiss?.click());
+          // Native history gestures can finish drawing the previous screen
+          // before popstate. Keep this flag local to this synchronous dispatch,
+          // including the case where the user declines a discard prompt.
+          if (event.hasUAVisualTransition) page.dataset.nativeBack = '';
+          try {
+            flushSync(() => dismiss?.click());
+          } finally {
+            delete page.dataset.nativeBack;
+          }
         }
       }
       // Re-arm if needed, including a new page opened during history.back().
@@ -121,7 +129,8 @@ export function useJournalNavigation(pages, moreOpen) {
     const target = saved?.button?.isConnected && !saved.button.disabled ? saved.button : heading;
     target?.focus({ preventScroll: true });
     window.scrollTo(0, saved?.y ?? 0);
-    const transition = playPageMotion(prior, next, leaving.current, saved?.origin ? askOrigin() ?? saved.origin : origin);
+    const transition = prior.el.hasAttribute('data-native-back') ? null
+      : playPageMotion(prior, next, leaving.current, saved?.origin ? askOrigin() ?? saved.origin : origin);
     leaving.current = { y: 0 };
     motion.current = transition;
     return () => {

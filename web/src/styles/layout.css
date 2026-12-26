@@ -60,6 +60,8 @@
 .home-stage, .journal > [data-journal-page] > .screen {
   transition: transform var(--d-nav) var(--spring-nav), opacity var(--d-nav) ease, filter var(--d-nav) ease;
 }
+/* The browser already drew the reveal while swiping back. */
+.journal > [data-native-back] > :is(.home-stage, .screen) { transition: none; }
 [data-receded] { transform: scale(0.967); opacity: 0.94; filter: blur(1px); }
 .screen-bar h1 {
   grid-row: 1;

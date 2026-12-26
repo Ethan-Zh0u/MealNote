@@ -552,3 +552,86 @@ test('starting a new chat keeps old per-view messages out after the first new re
   assert.ok(chat.clearedAt <= Date.now());
   assert.deepEqual(await recordsFor(account), []);
 });
+
+// Simulate the browser's history event after the system has already moved
+// the page. Keep normal history traversal for the actual state and focus.
+function visualBack() {
+  window.addEventListener('popstate', event => {
+    Object.defineProperty(event, 'hasUAVisualTransition', { value: true });
+  }, { capture: true, once: true });
+  window.history.back();
+}
+
+test('an OS swipe goes back once without replaying Ask AI or the page exit', async t => {
+  const runs = motionClock(t, 390, 844);
+  await openJournal(t);
+  const settle = async () => act(async () => { for (const run of runs) run.finish(); });
+  const countExits = () => runs.filter(r => r.target.matches('.motion-layer[data-depth=above]')).length;
+  window.scrollTo(0, 207);
+  const origin = active('.nc-water-open');
+  await tap('.nc-water-open');
+  await settle();
+  const askButton = active('.ask-action');
+  await tap('.ask-action');
+  await until(() => panel() === 'ask' && !button('关闭')?.disabled);
+  await type(active('.chat-composer textarea'), '这杯喝了一半');
+  await settle();
+  visualBack();
+  await until(() => panel() === 'water' && window.history.state?.journalDepth === 1);
+  assert.equal(countExits(), 0);
+  assert.equal(host.querySelector('.motion-layer, [data-plane], .ask-passage[data-active]'), null);
+  assert.ok(document.activeElement === askButton);
+  await tap('.ask-action');
+  assert.equal(active('.chat-composer textarea').value, '这杯喝了一半');
+  await settle();
+  await tap('[data-page-back]');
+  assert.equal(countExits(), 1);
+  await settle();
+  visualBack();
+  await until(() => !panel() && window.history.state?.journalDepth === 0);
+  assert.equal(countExits(), 1);
+  assert.equal(window.scrollY, 207);
+  assert.ok(document.activeElement === origin);
+  await tap('.nc-water-open');
+  await settle();
+  await back(() => !panel());
+  assert.equal(countExits(), 2);
+  await settle();
+});
+
+test('an OS swipe closes More without a second sheet or dimmer exit', async t => {
+  const runs = motionClock(t, 390, 844);
+  await openJournal(t);
+  await tap('.dock-more');
+  await act(async () => { for (const run of runs) run.finish(); });
+  visualBack();
+  await until(() => !active('dialog[open]') && window.history.state?.journalDepth === 0);
+  assert.equal(host.querySelector('.motion-layer, [data-receded]'), null);
+  assert.ok(document.activeElement.matches('.dock-more'));
+  await tap('.dock-more');
+  await tap('[data-panel-back]');
+  assert.ok(host.querySelector('.motion-layer[data-depth=sheet]'));
+});
+
+test('an OS swipe interrupted by a discard guard does not affect later taps', async t => {
+  const account = crypto.randomUUID();
+  await saveRecord({ account, id: 'glass', day: localDay(), created: Date.now(), name: '白水', kind: 'water', items: [waterItem(250, 'zh')] });
+  const runs = motionClock(t, 390, 844);
+  await openJournal(t, account);
+  await tap('.entry[data-kind=water]');
+  await act(async () => { for (const run of runs) run.finish(); });
+  await click('500 mL');
+  const confirm = window.confirm;
+  t.after(() => { window.confirm = confirm; });
+  let asked = 0;
+  window.confirm = () => ++asked > 1;
+  visualBack();
+  await until(() => asked === 1);
+  assert.equal(panel(), 'water-edit');
+  assert.equal(window.history.state.journalDepth, 1);
+  await tap('[data-page-back]');
+  assert.equal(asked, 2);
+  assert.ok(host.querySelector('.motion-layer[data-depth=above]'));
+  assert.equal((await recordsFor(account))[0].items[0].consumed, 250);
+  await until(() => window.history.state?.journalDepth === 0);
+});

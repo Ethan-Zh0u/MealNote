@@ -151,10 +151,11 @@ export function ReviewSheet({ title, dismiss, onDismiss, handoffRef, className =
     dialog.querySelector('[data-panel-back]')?.focus({ preventScroll: true });
     return () => {
       const handingOff = !!handoffRef?.current;
-      release.current(handingOff);
+      const skipExit = handingOff || !!dialog.closest('[data-native-back]');
+      release.current(skipExit);
       // Only ghost-slide out when unmounted in place (e.g. confirming a label
       // sheet). Navigation handoffs let the incoming page slide in cleanly.
-      if (!handingOff) ghostOut(dialog);
+      if (!skipExit) ghostOut(dialog);
       dialog.close?.();
       if (!handingOff && opener.current?.isConnected && !opener.current.disabled) {
         opener.current.focus({ preventScroll: true });
